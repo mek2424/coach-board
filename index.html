@@ -155,7 +155,7 @@ svg.ik.fa { fill: currentColor; stroke: none; width: 16px; height: 16px; }
 .post-sit { display: flex; flex-wrap: wrap; gap: 4px; }
 .post-sit button { height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink-soft); cursor: pointer; font-size: 13px; }
 .post-sit button[aria-pressed="true"] { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-dark); font-weight: 700; }
-.post-strana, .post-zdroj { align-self: flex-start; }
+.post-strana, .post-zdroj, .post-sys { align-self: flex-start; }
 .post-volby { display: flex; flex-wrap: wrap; gap: 8px; } /* Kolo kprevzit: strana a Nové | Převzít v jednom řádku */
 .post-rot { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .post-rot .rot { border: 1px solid transparent; border-radius: 7px; background: var(--paper); cursor: pointer; padding: 4px; display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--ink-soft); }
@@ -1920,11 +1920,18 @@ let skupina = null;   // rozbalená skupina symbolů pod lištou
 // ------------------------------------------------------------ Kolo kpost: rychlá postavení (PDF Šestkové postavení, SK Prosek Praha)
 // polohy v metrech z pohledu týmu: [šířka od levé ruky (zóna 4), hloubka od sítě]
 const POSTAVENI = {"prijem": {"1": {"U": [0.9, 2.7], "B1": [4.3, 2.4], "S2": [1.5, 6.1], "L": [4.4, 6.2], "S1": [7.0, 5.8], "N": [8.2, 6.4]}, "2": {"N": [5.6, 0.6], "B1": [0.6, 2.5], "S1": [1.7, 5.5], "S2": [4.5, 5.8], "L": [7.3, 5.8], "U": [2.6, 7.6]}, "3": {"N": [5.3, 0.5], "B2": [6.5, 2.5], "S1": [1.7, 5.2], "L": [4.5, 5.7], "S2": [7.1, 5.4], "U": [6.0, 8.3]}, "4": {"N": [0.7, 0.6], "B2": [1.0, 2.2], "S2": [1.7, 5.7], "S1": [4.5, 6.0], "L": [7.1, 5.9], "U": [8.2, 7.4]}, "5": {"B2": [0.7, 2.3], "N": [3.9, 2.8], "U": [8.2, 2.7], "S2": [1.7, 5.7], "S1": [4.5, 6.0], "L": [7.1, 5.9]}, "6": {"U": [5.2, 0.5], "N": [5.6, 1.4], "B1": [6.7, 2.5], "S2": [1.7, 5.7], "L": [4.4, 5.9], "S1": [7.1, 5.5]}}, "vyckavaci": {"Sp": [1.7, 0.5], "B": [4.6, 0.5], "N": [7.6, 0.5], "L": [2.3, 4.2], "U": [6.5, 4.2], "Sz": [4.1, 6.5]}, "zdarma": {"Sp": [2.0, 0.5], "B": [4.6, 0.5], "N": [7.6, 0.5], "L": [3.7, 4.2], "U": [7.4, 4.7], "Sz": [4.5, 8.1]}, "zdarmaZ": {"Sp": [2.0, 0.5], "B": [4.6, 0.5], "N": [6.7, 0.5], "L": [3.7, 4.2], "U": [7.4, 4.3], "Sz": [6.0, 6.6]}, "kul": {"B": [6.5, 0.5], "N": [7.7, 0.5], "Sp": [4.2, 1.5], "L": [2.1, 4.0], "Sz": [3.0, 5.6], "U": [8.4, 6.0]}, "handa": {"Sp": [1.1, 0.5], "B": [2.3, 0.5], "N": [4.2, 1.9], "U": [7.0, 3.9], "L": [0.6, 5.7], "Sz": [6.4, 5.5]}, "stred": {"Sp": [1.9, 0.5], "B": [4.6, 0.5], "N": [7.3, 0.5], "L": [2.4, 3.8], "U": [7.0, 3.8], "Sz": [2.7, 5.8]}, "bezBloku": {"Sp": [1.9, 1.7], "B": [5.2, 1.8], "N": [7.2, 0.9], "L": [1.8, 5.8], "Sz": [4.6, 6.1], "U": [7.4, 5.9]}};
-const SITUACE = [['prijem', 'Příjem'], ['vyckavaci', 'Vyčkávací'], ['zdarma', 'Balon zdarma'], ['kul', 'Obrana kůl'], ['handa', 'Obrana handa'], ['stred', 'Obrana střed'], ['bezBloku', 'Bez bloku']];
-const BARVY_ROLI = { S: '#c62828', B: '#1f4fa8', N: '#2e7d32', U: '#ef6c00', L: '#f9a825' };
+const SITUACE = [['prijem', 'Příjem'], ['vyckavaci', 'Výchozí'], ['zdarma', 'Balon zdarma'], ['kul', 'Obrana kůl'], ['handa', 'Obrana handa'], ['stred', 'Obrana střed']]; /* Kolo kpost62: Výchozí (dřív Vyčkávací), bez Bez bloku */
+// Kolo kpost62: 6-2 bez libera – nahrává zadní N1 (zóna 1, 6, 5), přední N2 útočí; polohy [šířka, hloubka] od Meka
+const POST62 = {"prijem":{"1":{"1":[3.2,6.32],"2":[7.51,5.25],"3":[5.63,6.26],"4":[4.79,2.52],"N1":[8.35,5.6],"N2":[1.34,5.47]},"6":{"1":[1.35,4.2],"2":[5.55,5.85],"3":[3.93,5.85],"4":[7.92,3.99],"N1":[4.65,3.17],"N2":[4.63,2.52]},"5":{"1":[1.27,5.73],"2":[3.42,5.85],"3":[0.45,2.28],"4":[5.34,5.85],"N1":[2.54,2.89],"N2":[7.45,5.81]}},"vyckavaci":{"1":{"1":[2.3,4.2],"2":[7.6,0.5],"3":[4.1,6.5],"4":[4.6,0.5],"N1":[6.5,4.2],"N2":[1.7,0.5]},"6":{"1":[1.7,0.5],"2":[4.5,7.2],"3":[2.3,4.2],"4":[7.6,0.5],"N1":[6.5,4.2],"N2":[4.6,0.5]},"5":{"1":[4.6,0.5],"2":[2.3,4.2],"3":[1.7,0.5],"4":[4.5,7.25],"N1":[6.5,4.2],"N2":[7.6,0.5]}},"zdarma":{"1":{"1":[5.8,6.1],"2":[4.6,3.2],"3":[7.65,4.35],"4":[3.15,5.7],"N1":[6.7,0.5],"N2":[0.9,3.7]},"6":{"1":[1,4.5],"2":[7.4,4.3],"3":[5.75,5.9],"4":[4.5,2.65],"N1":[6.7,0.5],"N2":[3.1,5.45]},"5":{"1":[3.5,5.7],"2":[5.9,5.95],"3":[1.4,4.9],"4":[7.4,4.3],"N1":[6.7,0.5],"N2":[4.45,2.85]}},"kul":{"1":{"1":[2.25,5.75],"2":[7.7,0.5],"3":[3.55,7.75],"4":[6.3,1.4],"N1":[8.4,6],"N2":[1.45,3.1]},"6":{"1":[1.65,3.1],"2":[3.05,7.8],"3":[2.1,5.4],"4":[7.7,0.5],"N1":[8.4,6],"N2":[6.05,1.3]},"5":{"1":[6.25,1.8],"2":[1.75,5.2],"3":[1.4,3.05],"4":[2.85,6.85],"N1":[8.45,5.95],"N2":[7.75,0.45]}},"handa":{"1":{"1":[0.6,5.7],"2":[7.25,3.05],"3":[5.8,7.85],"4":[2.25,1.5],"N1":[6.95,5.55],"N2":[1.1,0.5]},"6":{"1":[1.1,0.5],"2":[6,7.45],"3":[0.6,5.7],"4":[7.35,2.9],"N1":[7.15,5.25],"N2":[2.3,1.35]},"5":{"1":[2.35,1.7],"2":[0.6,5.7],"3":[1.1,0.5],"4":[5.9,7.65],"N1":[6.8,5.1],"N2":[7.25,2.95]}},"stred":{"1":{"1":[2.4,4.9],"2":[7.55,2.95],"3":[4.7,8.55],"4":[4.6,0.5],"N1":[6.6,4.8],"N2":[1.35,2.95]},"6":{"1":[1.5,3.05],"2":[4.65,8.55],"3":[2.55,4.7],"4":[7.45,3],"N1":[6.9,4.6],"N2":[4.6,0.5]},"5":{"1":[4.6,0.5],"2":[2.1,4.85],"3":[1.05,2.95],"4":[4.7,8.65],"N1":[6.75,4.85],"N2":[7.25,2.95]}}};
+const ROT62 = { 1: { 1: 'N1', 2: '2', 3: '4', 4: 'N2', 5: '1', 6: '3' }, 6: { 1: '2', 2: '4', 3: 'N2', 4: '1', 5: '3', 6: 'N1' }, 5: { 1: '4', 2: 'N2', 3: '1', 4: '3', 5: 'N1', 6: '2' } };
+let postSys = '51';
+try { if (localStorage.getItem('trenerova-tabulka:post-system') === '62') postSys = '62'; } catch (e) {}
+const BARVY_ROLI = { S: '#c62828', B: '#1f4fa8', N: '#339933', U: '#339933', L: '#f2c200' }; /* Kolo kpost62: dvojice na kříž stejnou barvou z palety, nahrávačky meteorská zelená */
+const barvaRole = (k) => BARVY_ROLI[k[0]] || (k === '1' || k === '2' ? BARVY_ROLI.S : BARVY_ROLI.B);
 let postSit = 'prijem', postStrana = 'L';
 // rozestavení pro situaci a rotaci (nahrávač v zóně z): štítek → [šířka, hloubka]
 function sestavPostaveni(sit, z) {
+  if (postSys === '62') return POST62[sit][z]; /* Kolo kpost62 */
   if (sit === 'prijem') return POSTAVENI.prijem[z];
   const poradi = ['B2', 'N', 'S1', 'B1', 'U', 'S2'];   // zóny 1–6, když je nahrávač v zóně 2
   const vZone = (j) => poradi[((j - z + 1) % 6 + 6) % 6], vpredu = [2, 3, 4].map(vZone);
@@ -1956,6 +1963,7 @@ function hrackyKPrevzeti(strana) {
 }
 const ZONY_STRED = { 1: [7.5, 7.5], 2: [7.5, 1.5], 3: [4.5, 1.5], 4: [1.5, 1.5], 5: [1.5, 7.5], 6: [4.5, 7.5] };
 function zonyRoli(z) { /* role → zóna v rotaci z (nahrávač v zóně z) */
+  if (postSys === '62') return Object.fromEntries(Object.entries(ROT62[z]).map(([zona, r]) => [r, +zona])); /* Kolo kpost62 */
   const poradi = ['B2', 'N', 'S1', 'B1', 'U', 'S2'], r = {};
   for (let j = 1; j <= 6; j++) r[poradi[((j - z + 1) % 6 + 6) % 6]] = j;
   return r;
@@ -1973,7 +1981,7 @@ function prevzetiPostaveni(sit, z, strana, hracky) {
   const hr = sestavPostaveni(sit, z), src = zdrojPostaveni(), zona = zonyRoli(z);
   const kde = (o) => zHriste(strana, src[o.id]), d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
   const role = new Map(), vzato = new Set();
-  for (const o of hracky) if (o.role && (o.role in zona || o.role === 'L') && !vzato.has(o.role)) { role.set(o, o.role); vzato.add(o.role); }
+  for (const o of hracky) if (o.role && (o.role in zona || (o.role === 'L' && postSys !== '62')) && !vzato.has(o.role)) { role.set(o, o.role); vzato.add(o.role); }
   const bez = hracky.filter((o) => !role.has(o)), zbyle = Object.keys(zona).filter((r) => !vzato.has(r));
   const p1 = nejlepsiPrirazeni(bez, zbyle, (o, r) => d(kde(o), ZONY_STRED[zona[r]]));
   bez.forEach((o, i) => role.set(o, zbyle[p1[i]]));
@@ -2000,7 +2008,7 @@ function vlozPostaveni(sit, z) {
     const p = naHriste(strana, q);
     let o = tymu.find((x) => x.popis === stitek);
     if (!o) {
-      o = { id: noveId(), typ: 'kruh', popis: stitek, barva: BARVY_ROLI[stitek[0]], tym: strana, role: stitek }; // Kolo kprevzit: role
+      o = { id: noveId(), typ: 'kruh', popis: stitek, barva: barvaRole(stitek), tym: strana, role: stitek }; // Kolo kprevzit: role, kpost62: barva dvojice
       S.prvky.push(o);
       for (let j = S.cur; j < S.kroky.length; j++) S.kroky[j].pos[o.id] = { x: p.x, y: p.y, r: p.r };
     } else k.pos[o.id] = { ...(k.pos[o.id] || {}), x: p.x, y: p.y, r: p.r };
@@ -2018,17 +2026,19 @@ function miniPostaveni(sit, z, strana, hracky) {
       hracky.map((o) => { const [x, y] = pv.hr[pv.misto.get(o)], b = o.barva || TYPY[o.typ].barva; return `<circle cx="${x}" cy="${y}" r=".75" fill="${b}" stroke="#fff" stroke-width=".12"/><text x="${x}" y="${y + .32}" text-anchor="middle" font-size=".9" font-weight="700" fill="${popisBarva(b)}">${o.popis || ''}</text>`; }).join('') + '</svg>';
   }
   return `<svg viewBox="-.6 -.9 10.2 10.5" aria-hidden="true"><rect x="0" y="0" width="9" height="9" fill="${BARVA.dvorec}"/><path d="M0 3H9" stroke="#fff" stroke-width=".12"/><path d="M-.5 0H9.5" stroke="${BARVA.sit}" stroke-width=".3"/>` +
-    Object.entries(hr).map(([k, [x, y]]) => `<circle cx="${x}" cy="${y}" r=".75" fill="${BARVY_ROLI[k[0]]}" stroke="#fff" stroke-width=".12"/><text x="${x}" y="${y + .32}" text-anchor="middle" font-size=".9" font-weight="700" fill="${popisBarva(BARVY_ROLI[k[0]])}">${k}</text>`).join('') + '</svg>';
+    Object.entries(hr).map(([k, [x, y]]) => `<circle cx="${x}" cy="${y}" r=".75" fill="${barvaRole(k)}" stroke="#fff" stroke-width=".12"/><text x="${x}" y="${y + .32}" text-anchor="middle" font-size="${k.length > 1 && k[0] === 'N' && k[1] !== undefined && /\d/.test(k[1]) ? .75 : .9}" font-weight="700" fill="${popisBarva(barvaRole(k))}">${k}</text>`).join('') + '</svg>';
 }
 function panelPostaveni() {
   const chip = (a, v, n, zv) => `<button type="button" data-${a}="${v}" aria-pressed="${zv}">${n}</button>`;
-  let h = `<div class="post-sit">${SITUACE.map(([k, n]) => chip('post-sit', k, n, postSit === k)).join('')}</div>`;
+  let h = `<div class="seg post-sys">${chip('post-sys', '51', '5+1', postSys === '51')}${chip('post-sys', '62', '4+2', postSys === '62')}</div>`; /* Kolo kpost62 */
+  h += `<div class="post-sit">${SITUACE.map(([k, n]) => chip('post-sit', k, n, postSit === k)).join('')}</div>`;
   const strana = S.kurt === 'pul' ? 'H' : postStrana, hracky = hrackyKPrevzeti(strana); // Kolo kprevzit
   let volby = S.kurt === 'cele' ? `<div class="seg post-strana">${chip('post-strana', 'L', 'Levá strana', postStrana === 'L')}${chip('post-strana', 'P', 'Pravá strana', postStrana === 'P')}</div>` : '';
   if (hracky) volby += `<div class="seg post-zdroj">${chip('post-prevzit', '0', 'Nové', !postPrevzit)}${chip('post-prevzit', '1', 'Převzít', postPrevzit)}</div>`;
   if (volby) h += `<div class="post-volby">${volby}</div>`;
   const nahled = postPrevzit ? hracky : null;
-  h += `<div class="post-rot">${[1, 2, 3, 4, 5, 6].map((z) => `<button type="button" class="rot" data-post-rot="${z}" title="Nahrávač v zóně ${z}" aria-label="Nahrávač v zóně ${z}">${miniPostaveni(postSit, z, strana, nahled)}<b>N v zóně ${z}</b></button>`).join('')}</div>`;
+  const n = postSys === '62' ? 'N1' : 'N'; /* Kolo kpost62: 6-2 jen 3 rotace, nahrává zadní N1 */
+  h += `<div class="post-rot">${(postSys === '62' ? [1, 6, 5] : [1, 2, 3, 4, 5, 6]).map((z) => `<button type="button" class="rot" data-post-rot="${z}" title="Nahrávač v zóně ${z}" aria-label="Nahrávač v zóně ${z}">${miniPostaveni(postSit, z, strana, nahled)}<b>${n} v zóně ${z}</b></button>`).join('')}</div>`;
   return h;
 }
 function vykresliZasobnik() {
@@ -3239,7 +3249,8 @@ document.querySelector('.nt[data-typ="mic"]').innerHTML = `<svg viewBox="0 0 512
 // Kolo kpost: volby v panelu Postavení
 $('#zasobnik').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b || skupina !== 'postaveni') return;
-  if (b.dataset.postSit) { postSit = b.dataset.postSit; vykresliZasobnik(); }
+  if (b.dataset.postSys) { postSys = b.dataset.postSys; try { localStorage.setItem('trenerova-tabulka:post-system', postSys); } catch (e) {} vykresliZasobnik(); } /* Kolo kpost62 */
+  else if (b.dataset.postSit) { postSit = b.dataset.postSit; vykresliZasobnik(); }
   else if (b.dataset.postStrana) { postStrana = b.dataset.postStrana; vykresliZasobnik(); }
   else if (b.dataset.postPrevzit) { postPrevzit = b.dataset.postPrevzit === '1'; vykresliZasobnik(); } // Kolo kprevzit
   else if (b.dataset.postRot) vlozPostaveni(postSit, +b.dataset.postRot);
@@ -3555,8 +3566,9 @@ const NAPOVEDA = [
   ] },
   { skupina: 'Postavení', bloky: [
     { nazev: 'Šestkové postavení', ik: 'postaveni', ot: [
-      { q: 'Jak rozestavím šest hráček podle rotace?', a: 'Otevři Postavení. Nahoře vyber situaci (Příjem, Vyčkávací, Balon zdarma, obrany Kůl / Handa / Střed, Bez bloku), na celém hřišti stranu, a pak klepni na náhled rotace – podle toho, ve které zóně je nahrávač.', kw: 'postaveni rotace sestka prijem obrana nahravac zona', obr: 'postaveni' },
-      { q: 'Co dělá Nové a Převzít?', a: 'Když už je na straně přesně šest hráček, Převzít je přesune do vybraného postavení – čísla, barvy i typy zůstanou. Nové přidá šest nových figurek. Náhledy rotací ukazují čísla a barvy tvých hráček.', kw: 'prevzit nove postaveni hracky' }
+      { q: 'Jak rozestavím šest hráček podle rotace?', a: 'Otevři Postavení. Nahoře vyber systém 5+1 nebo 4+2, situaci (Příjem, Výchozí, Balon zdarma, obrany Kůl / Handa / Střed), na celém hřišti stranu, a pak klepni na náhled rotace – podle toho, ve které zóně je nahrávač. Hráčky, které jsou spolu na kříž, mají stejnou barvu.', kw: 'postaveni rotace sestka prijem vychozi vyckavaci obrana nahravac zona system 5+1 4+2 5-1 barvy kriz', obr: 'postaveni' },
+      { q: 'Co dělá Nové a Převzít?', a: 'Když už je na straně přesně šest hráček, Převzít je přesune do vybraného postavení – čísla, barvy i typy zůstanou. Nové přidá šest nových figurek. Náhledy rotací ukazují čísla a barvy tvých hráček.', kw: 'prevzit nove postaveni hracky' },
+      { q: 'Jak funguje postavení 4+2?', a: 'Dvě nahrávačky na kříž, bez libera. Nahrává vždy ta vzadu (N1) – rotace jsou proto jen tři: N1 v zóně 1, 6 a 5. Přední nahrávačka (N2) útočí. Ostatní hráčky mají čísla 1–4, dvojice na kříž mají stejnou barvu. V obranách přebíhá N1 do zóny 1. Systém si aplikace pamatuje.', kw: '4+2 4-2 42 6-2 dve nahravacky dva nahravaci 4-2 bez libera system rotace' }
     ] }
   ] },
   { skupina: '3D', bloky: [
@@ -3587,7 +3599,7 @@ const NAPOVEDA = [
   ] }
 ];
 const napNorm = (t) => { t = String(t || '').toLowerCase().normalize('NFD'); let o = ''; for (const z of t) { const c = z.charCodeAt(0); if (c < 0x300 || c > 0x36f) o += z; } return o; };
-const NAP_VERZE = 69; // Kolo knapoveda: zvýšit při přefocení snímků (service worker má soubory v cache)
+const NAP_VERZE = 71; // Kolo knapoveda: zvýšit při přefocení snímků (service worker má soubory v cache)
 const napObr = (o) => o.obr ? `<img class="nap-obr" loading="lazy" src="napoveda/${o.obr}.webp?v=${NAP_VERZE}" alt="" width="1280" height="800">` : '';
 const napOdpoved = (o) => `${esc(o.a)}${napObr(o)}`;
 let napOkno = null;
