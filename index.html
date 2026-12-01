@@ -55,7 +55,8 @@ if (/^#t=/.test(location.hash)) {
   --accent-ink: #2A2000; --danger: #E06666; --stage: #0D1219; --grid: rgba(255,255,255,.045); --glass: rgba(26,32,41,.88);
   --shadow: 0 1px 2px rgba(0,0,0,.45), 0 4px 14px rgba(0,0,0,.3); color-scheme: dark; }
 
-html, body { height: 100%; }
+body.prsty .vid-velke { pointer-events: none; } /* Kolo kzoom: při prstech na ploše tlačítko Přehrát nechytá druhý prst */
+html, body { height: 100%; touch-action: pan-x pan-y; } /* Kolo kzoom: bez dvojklepu a roztažení stránky (iPad) */
 [hidden] { display: none !important; }
 body { background: var(--paper); color: var(--ink); font-family: var(--font-body); font-size: 14px; overflow: hidden; }
 * { box-sizing: border-box; }
@@ -681,6 +682,7 @@ body.prehravac .prvek, body.prehravac .cara { pointer-events: none !important; c
 
   <div class="vyskakovaci ios-plocha" id="iosPlocha" hidden><span data-ik="sdilet"></span><span data-ik="hrot"></span><span data-ik="pridatPlochu"></span><b>Přidat na plochu</b><button type="button" class="tl ikona zavrit" title="Zavřít" aria-label="Zavřít" data-ik="x"></button></div><!-- Kolo kpwa -->
   <div class="otoc-tel" id="otocTel"><div class="otoc-obr" role="img" aria-label="Otočte telefon na šířku"><span data-ik="telefon"></span><span data-ik="otocit"></span></div><button type="button" class="tl ikona zavrit" title="Zavřít" aria-label="Zavřít" data-ik="x"></button></div><!-- Kolo kotaceni -->
+  <button type="button" class="kamera-mini" id="planCele" hidden title="Celé hřiště (zrušit přiblížení)" aria-label="Celé hřiště"></button>
   <button type="button" class="kamera-mini" id="kameraOtevrit" hidden title="Ovládání kamery" aria-label="Ovládání kamery" data-ik="kamera"></button>
   <div class="pilulka kamera" id="kamera" hidden title="Otáčení: posuvník, dvěma prsty nebo pravým tlačítkem. Posun: Ruka, dvěma prsty nebo Shift + pravé tlačítko. Přiblížení: posuvník, sevřením prstů nebo kolečkem.">
     <button type="button" class="kam-tah" id="kameraTah" title="Přesunout" aria-label="Přesunout ovládání kamery" data-ik="tah"></button>
@@ -1061,9 +1063,41 @@ function narovnejTexty() {
   if (!pulBokem()) return;
   for (const t of deska.querySelectorAll('#svet text')) t.setAttribute('transform', `rotate(-90 ${t.getAttribute('x') || 0} ${t.getAttribute('y') || 0})`);
 }
+// Kolo kzoom (245A): přiblížení Plánu – jen na obrazovce (k = násobek, c = střed výřezu v souřadnicích viewBoxu)
+let plan2d = { k: 1, c: null, zakl: '' };
+const ZOOM2D_MAX = 5;
+function zakladniVB() { return pulBokem() ? PUL_BOK_VB : HRISTE[S.kurt].vb; }
+function vbPlanu() {
+  const [bx, by, bw, bh] = zakladniVB(), kl = [bx, by, bw, bh].join(' ');
+  if (plan2d.zakl !== kl || je3D()) plan2d = { k: 1, c: null, zakl: kl };
+  if (plan2d.k <= 1) { plan2d.k = 1; plan2d.c = null; return [bx, by, bw, bh]; }
+  const w = bw / plan2d.k, h = bh / plan2d.k;
+  const c = plan2d.c || [bx + bw / 2, by + bh / 2];
+  const cx = Math.min(bx + bw - w / 2, Math.max(bx + w / 2, c[0])), cy = Math.min(by + bh - h / 2, Math.max(by + h / 2, c[1]));
+  plan2d.c = [cx, cy];
+  return [cx - w / 2, cy - h / 2, w, h];
+}
+function aplikujVB() {
+  if (je3D()) { $('#planCele').hidden = true; return; }
+  deska.setAttribute('viewBox', vbPlanu().join(' '));
+  $('#planCele').hidden = plan2d.k <= 1;
+}
+// bod obrazovky → souřadnice viewBoxu (bez ohledu na otočení bokem)
+function vbBod(x, y) { const pt = deska.createSVGPoint(); pt.x = x; pt.y = y; const m = deska.getScreenCTM(); if (!m) return [0, 0]; const p = pt.matrixTransform(m.inverse()); return [p.x, p.y]; }
+// přiblížení na k tak, aby bod pod (x, y) zůstal pod (x, y)
+function zoomPlanu(k, x, y, k0 = plan2d.k, c0 = null, p0 = null) {
+  vbPlanu();
+  const [bx, by, bw, bh] = zakladniVB();
+  const zac = c0 || plan2d.c || [bx + bw / 2, by + bh / 2], bod = p0 || vbBod(x, y);
+  plan2d.k = Math.min(ZOOM2D_MAX, Math.max(1, k)); plan2d.c = [...zac];
+  aplikujVB();
+  const q = vbBod(x, y);
+  plan2d.c = [zac[0] + bod[0] - q[0], zac[1] + bod[1] - q[1]];
+  aplikujVB();
+}
 function vykresliHriste() {
   const H = HRISTE[S.kurt], bok = pulBokem(); bylBokem = bok;
-  deska.setAttribute('viewBox', (bok ? PUL_BOK_VB : H.vb).join(' '));
+  deska.setAttribute('viewBox', vbPlanu().join(' ')); $('#planCele').hidden = je3D() || plan2d.k <= 1; /* Kolo kzoom */
   $('#svet').setAttribute('transform', bok ? 'rotate(90)' : '');
   const [vx, vy, vw, vh] = bok ? [PUL_BOK_VB[1], -(PUL_BOK_VB[0] + PUL_BOK_VB[2]), PUL_BOK_VB[3], PUL_BOK_VB[2]] : H.vb;
   let s = `<rect class="ramecek" x="${vx}" y="${vy}" width="${vw}" height="${vh}" rx=".45" fill="${BARVA.zamezi}"/>`;
@@ -2337,7 +2371,17 @@ const plocha = $('#plocha');
 const dotyky = new Map();
 plocha.addEventListener('pointerdown', (ev) => { if (ev.pointerType === 'touch') dotyky.set(ev.pointerId, { x: ev.clientX, y: ev.clientY }); }, true);
 plocha.addEventListener('pointermove', (ev) => { if (dotyky.has(ev.pointerId)) dotyky.set(ev.pointerId, { x: ev.clientX, y: ev.clientY }); }, true);
-const pustDotek = (ev) => dotyky.delete(ev.pointerId);
+const pustDotek = (ev) => { dotyky.delete(ev.pointerId); document.body.classList.toggle('prsty', dotyky.size > 0); }; /* Kolo kzoom */
+plocha.addEventListener('pointerdown', (ev) => { if (ev.pointerType === 'touch') document.body.classList.add('prsty'); }, true);
+// Kolo kzoom: v přehrávači se prst na tlačítku Přehrát počítá do gesta dvou prstů (a tlačítko pak nespustí přehrávání)
+let gestoBezKliku = false;
+$('#vidVelke').addEventListener('pointerdown', (ev) => {
+  if (ev.pointerType !== 'touch' || !PREHRAVAC) { gestoBezKliku = false; return; }
+  if (!dotyky.size) gestoBezKliku = false;
+  dotyky.set(ev.pointerId, { x: ev.clientX, y: ev.clientY }); document.body.classList.add('prsty');
+  if (dotyky.size >= 2) { ev.preventDefault(); ev.stopImmediatePropagation(); zacniGesto(ev); }
+}, true);
+window.addEventListener('pointermove', (ev) => { if (dotyky.has(ev.pointerId)) dotyky.set(ev.pointerId, { x: ev.clientX, y: ev.clientY }); }, true);
 // zvednutí prstu hlídá celé okno – prst může skončit mimo plochu nebo na prvku, který se mezitím překreslil
 window.addEventListener('pointerup', pustDotek, true);
 window.addEventListener('pointercancel', pustDotek, true);
@@ -2347,12 +2391,18 @@ const geometrieDotyku = () => {
 };
 // druhý prst: rozdělaný tah prvního prstu se vrátí a začne gesto (ve 3D otočení, přiblížení a posun)
 function zacniGesto(ev) {
+  gestoBezKliku = true; vidKlep = null; /* Kolo kzoom: po gestu klepnutí nic nespustí */
   if (tah) {
     if (['prvek', 'cara', 'uchyt', 'nova-cara', 'skupina'].includes(tah.druh) && historie.length) S = JSON.parse(historie.pop());
     tah.el?.remove();
     tah = null; magnet = null; vyber = null; vice = null; zavriPlovak();
   }
-  if (!je3D()) { vykresli(); return; }
+  if (!je3D()) { /* Kolo kzoom: v Plánu přiblížení a posun dvěma prsty */
+    vykresli(); vbPlanu();
+    const g = geometrieDotyku();
+    tah = { druh: 'gesto2d', k0: plan2d.k, c0: plan2d.c ? [...plan2d.c] : null, d0: g.d, p0: vbBod(g.x, g.y) };
+    plocha.setPointerCapture(ev.pointerId); return;
+  }
   const g = geometrieDotyku();
   tah = { druh: 'gesto', u0: uhelKamery(), z0: S.pohled.zoom || 1, c0: [...(S.pohled.cil || [0, 0])], d0: g.d, a0: g.uhel, m0: naMetry({ clientX: g.x, clientY: g.y }) };
   plocha.setPointerCapture(ev.pointerId); vykresli();
@@ -2360,6 +2410,7 @@ function zacniGesto(ev) {
 function gesto() {
   if (dotyky.size < 2) return;
   const g = geometrieDotyku();
+  if (tah.druh === 'gesto2d') { zoomPlanu(tah.k0 * g.d / tah.d0, g.x, g.y, tah.k0, tah.c0, tah.p0); return; } /* Kolo kzoom */
   S.pohled.zoom = Math.round(Math.min(4, Math.max(.6, tah.z0 * g.d / tah.d0)) * 100) / 100;
   S.pohled.uhel = Math.round(((tah.u0 - (g.uhel - tah.a0) * 180 / Math.PI) % 360 + 360) % 360);
   S.pohled.cil = [...tah.c0];
@@ -2464,7 +2515,7 @@ plocha.addEventListener('pointerdown', (ev) => {
   plocha.setPointerCapture(ev.pointerId); vykresliPlochu();
 });
 plocha.addEventListener('pointermove', (ev) => {
-  if (tah?.druh === 'gesto') { gesto(); return; }
+  if (tah?.druh === 'gesto' || tah?.druh === 'gesto2d') { gesto(); return; } /* Kolo kzoom */
   if (!tah) {
     if (nastroj && CARY[nastroj]) { const m = cilPrichyceni(naMetry(ev), { typ: nastroj }); if (JSON.stringify(m) !== JSON.stringify(magnet)) { magnet = m; vykresliUchyty(); } }
     else if (magnet) { magnet = null; vykresliUchyty(); }
@@ -2561,7 +2612,7 @@ plocha.addEventListener('pointermove', (ev) => {
 function konecTahu(ev) {
   if (!tah) return;
   if (magnet) { blikni(magnet); magnet = null; }
-  if (tah.druh === 'kamera' || tah.druh === 'gesto') { tah = null; plocha.style.cursor = ''; plocha.classList.remove('tahne'); uloz(); return; }
+  if (tah.druh === 'kamera' || tah.druh === 'gesto' || tah.druh === 'gesto2d') { tah = null; plocha.style.cursor = ''; plocha.classList.remove('tahne'); uloz(); return; }
   if (tah.druh === 'oblast') {
     // vybere se, co celé leží v obdélníku (u čar oba konce i střed)
     const r = tah.r, v = tah.zaklad;
@@ -3079,7 +3130,8 @@ $('#kameraP').onclick = () => { S.pohled.uhel = ((Math.round(uhelKamery() / 90) 
 plocha.addEventListener('contextmenu', (e) => { if (je3D()) e.preventDefault(); });
 // Kolo 3: zoom ve 3D kolečkem myši (na touchpadu sevřením) k místu pod kurzorem, 0,6×–4×
 plocha.addEventListener('wheel', (ev) => {
-  if (!je3D() || !K) return;
+  if (!je3D()) { ev.preventDefault(); zoomPlanu(plan2d.k * Math.exp(-ev.deltaY * (ev.ctrlKey ? .01 : .0015)), ev.clientX, ev.clientY); vykresliPlochu(); return; } /* Kolo kzoom */
+  if (!K) return;
   ev.preventDefault();
   const pred = naMetry(ev);
   S.pohled.zoom = Math.min(4, Math.max(.6, (S.pohled.zoom || 1) * Math.exp(-ev.deltaY * (ev.ctrlKey ? .01 : .0015))));
@@ -3089,6 +3141,10 @@ plocha.addEventListener('wheel', (ev) => {
   vykresli(); uloz();
 }, { passive: false });
 $('#kameraCele').onclick = () => { S.pohled.zoom = 1; S.pohled.cil = [0, 0]; zmena(); };
+$('#planCele').innerHTML = $('#kameraCele').innerHTML; /* Kolo kzoom: stejná ikona jako Celé hřiště ve 3D */
+$('#planCele').onclick = () => { plan2d.k = 1; plan2d.c = null; aplikujVB(); vykresliPlochu(); };
+// Kolo kzoom: Safari na iPadu přibližuje stránku i přes touch-action – gesto stránky zakázat (plocha má vlastní)
+for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, (e) => e.preventDefault(), { passive: false });
 $('#sklon').addEventListener('input', (e) => { S.pohled.sklon = +e.target.value; zmena(); });
 // Kolo kkamera (209A): sklon tlačítky po 10° na násobky deseti, meze 20–88°
 const posunSklon = (d) => { const v = S.pohled.sklon; S.pohled.sklon = Math.min(88, Math.max(20, d > 0 ? Math.floor(v / 10) * 10 + 10 : Math.ceil(v / 10) * 10 - 10)); zmena(); };
@@ -3408,7 +3464,11 @@ function glPodlaha(W, Hh) {
 async function vykresliSnimek(ctx, w, h) {
   ctx.fillStyle = barvaVar('--paper') || '#fff'; ctx.fillRect(0, 0, w, h);
   const deska = $('#deska');
-  if (!je3D() || !K) { ctx.drawImage(await obrazek(svgNaText(deska, w, h)), 0, 0, w, h); return; }
+  if (!je3D() || !K) { /* Kolo kzoom: export bez přiblížení */
+    const vbZ = deska.getAttribute('viewBox'); deska.setAttribute('viewBox', zakladniVB().join(' '));
+    let txt; try { txt = svgNaText(deska, w, h); } finally { deska.setAttribute('viewBox', vbZ); }
+    ctx.drawImage(await obrazek(txt), 0, 0, w, h); return;
+  }
   const pl = $('#plocha'), W = pl.clientWidth, Hh = pl.clientHeight, s = Math.min(w / W, h / Hh), ox = (w - W * s) / 2, oy = (h - Hh * s) / 2;
   const [pod, post] = await Promise.all([obrazek(svgNaText(deska, 1600, 900)), obrazek(svgNaText($('#postavy'), W, Hh, $('#defs').innerHTML))]);
   const g = glPodlaha(W, Hh);
@@ -3592,6 +3652,7 @@ const NAPOVEDA = [
       { q: 'Jak začnu nové cvičení?', a: 'Klepni na ikonu listu s plusem v horní liště. Hřiště se vyčistí a rozdělané cvičení se uloží do Předchozích (☰ → Projekt → Předchozí cvičení). Kdyby to bylo omylem, klepni v hlášce dole na Vrátit.', kw: 'nove cviceni prazdne hriste zacit', obr: 'lista' },
       { q: 'Jak přepnu celé hřiště a polovinu?', a: 'Přepínačem Celé | Polovina v horní liště. Polovina ukazuje jednu stranu sítě s kouskem hřiště za sítí.', kw: 'cele polovina pul hriste' },
       { q: 'Kde nastavím zóny, síť a anténky?', a: 'Tlačítko Zóny v horní liště otevře okno: výška sítě (Ženy / Muži nebo vlastní číslo), Anténky, Guma nad sítí a Čáry zón. Ve mřížce zón klepnutím zapínáš čísla jednotlivých zón, Očíslovat vše a Bez čísel přepnou všechny najednou.', kw: 'zony sit vyska antenky guma cary zon cisla zon zeny muzi', obr: 'zony' },
+      { q: 'Jak přiblížím hřiště v Plánu?', a: 'Roztáhni dva prsty na hřišti – přiblíží se místo mezi prsty. Dvěma prsty pak výřez posouváš, stažením oddálíš. Na počítači přibližuješ kolečkem myši (nebo sevřením na touchpadu). Vpravo nahoře se ukáže tlačítko Celé hřiště, které přiblížení zruší. Přiblížení je jen na obrazovce: obrázek a video jsou vždy celé hřiště. Funguje i v přehrávači v Trenérovi. Lišta a menu se nepřibližují.', kw: 'priblizit zoom prsty roztahnout plan cele hriste lupa zvetsit' },
       { q: 'Jak vrátím poslední změnu?', a: 'Šipkami Zpět a Znovu v horní liště (na počítači Ctrl+Z a Ctrl+Y). Smazání a velké změny mají navíc tlačítko Vrátit v hlášce dole.', kw: 'zpet znovu vratit undo ctrl z' },
       { q: 'Ukládá se cvičení samo?', a: 'Ano, každá změna se hned ukládá v tomto zařízení. Po novém spuštění aplikace začneš s prázdným hřištěm a poslední cvičení vrátí Vrátit v hlášce, nebo ho najdeš v ☰ → Projekt → Předchozí cvičení (posledních pět). Do jiného zařízení ho přeneseš jako soubor nebo přes Trenéra.', kw: 'ulozeni automaticke predchozi cviceni nedavna' }
     ] },
@@ -3678,7 +3739,7 @@ const NAPOVEDA = [
   ] },
   { skupina: 'Přehrávač', bloky: [
     { nazev: 'Cvičení v Trenérovi a v odkazu', ik: 'prehravac', ot: [
-      { q: 'Jak vypadá cvičení v Trenérovi?', a: 'Jako video: velké tlačítko Přehrát, dole průběh s čárkami kroků (dá se táhnout), čas, Opakovat, přepínač 3D a celá obrazovka. Ve 3D je vpravo nahoře ikona kamery pro natočení a přiblížení; po změně pohledu se objeví Výchozí pohled. Duchové ani kolečka připnutí v přehrávači nejsou.', kw: 'prehravac trener video ovladani opakovat cela obrazovka', obr: 'prehravac' },
+      { q: 'Jak vypadá cvičení v Trenérovi?', a: 'Jako video: velké tlačítko Přehrát, dole průběh s čárkami kroků (dá se táhnout), čas, Opakovat, přepínač 3D a celá obrazovka. Ve 3D je vpravo nahoře ikona kamery pro natočení a přiblížení; po změně pohledu se objeví Výchozí pohled. V Plánu přiblížíš roztažením dvou prstů, zpět tlačítkem Celé hřiště. Duchové ani kolečka připnutí v přehrávači nejsou.', kw: 'prehravac trener video ovladani opakovat cela obrazovka', obr: 'prehravac' },
       { q: 'Proč je polovina hřiště na šířku otočená?', a: 'V přehrávači na šířku (telefon otočený, celá obrazovka) se polovina hřiště v plánu otočí bokem – síť je svisle vpravo a hřiště je větší. Čísla zůstávají rovně. Na výšku a ve 3D zůstává síť nahoře.', kw: 'polovina otocena bokem sirka prehravac' }
     ] }
   ] }
@@ -3841,7 +3902,7 @@ $('#vidOsa').addEventListener('pointerdown', (ev) => {
 $('#vidOsa').addEventListener('pointermove', (ev) => { if (vidTah) skocNa(casZOsy(ev)); });
 $('#vidOsa').addEventListener('pointerup', () => { if (vidTah?.hralo) prehraj(); vidTah = null; ukazOvladani(); });
 $('#vidHraj').addEventListener('click', () => prehraj());
-$('#vidVelke').addEventListener('click', () => prehraj());
+$('#vidVelke').addEventListener('click', () => { if (gestoBezKliku) { gestoBezKliku = false; return; } prehraj(); }); /* Kolo kzoom */
 $('#vidOpakovat').addEventListener('click', () => { PREHRAVAC.opakovat = !PREHRAVAC.opakovat; obnovVideo(); });
 $('#vid3d').addEventListener('click', () => { S.pohled.mod = je3D() ? 'plan' : '3d'; zmena(); });
 $('#vidVychozi').addEventListener('click', () => $('#vychoziTl').click());
