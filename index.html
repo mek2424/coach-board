@@ -2243,10 +2243,10 @@ async function fb(metoda, cesta, telo) {
   if (!o.ok) throw new Error('firestore ' + o.status);
   return o.json();
 }
-async function fbSeznam(kolekce) {
-  const v = []; let tok = '';
+async function fbSeznam(kolekce, pole = null) { /* Kolo kknahledy: pole = jen tato pole (maska) */
+  const v = []; let tok = '', maska = pole ? pole.map((p) => '&mask.fieldPaths=' + p).join('') : '';
   do {
-    const d = await fb('GET', `/${kolekce}?pageSize=300${tok ? '&pageToken=' + encodeURIComponent(tok) : ''}`);
+    const d = await fb('GET', `/${kolekce}?pageSize=300${maska}${tok ? '&pageToken=' + encodeURIComponent(tok) : ''}`);
     for (const x of d.documents || []) v.push({ id: x.name.split('/').pop(), ...zFbPoli(x.fields) });
     tok = d.nextPageToken || '';
   } while (tok);
@@ -3944,10 +3944,55 @@ const KLIC_KNIHOVNA = 'trenerova-tabulka:knihovna';
 try { knihovna = JSON.parse(localStorage.getItem(KLIC_KNIHOVNA) || '[]'); } catch { knihovna = []; }
 const knData = (c) => { try { return JSON.parse(c.data) || {}; } catch { return {}; } };
 function ulozKnihovnuMistne() { try { localStorage.setItem(KLIC_KNIHOVNA, JSON.stringify(knihovna.map(({ nahled, ...x }) => x))); } catch { /* nevadí */ } }
+// Kolo kknahledy: náhledy se dočítají, až je dlaždice vidět, a pamatují se v zařízení (IndexedDB)
+const KN_POLE = ['nazev', 'data', 'vytvoreno', 'upraveno', 'autor', 'verze', 'smazano', 'vyprsi'];
+const knNahledy = new Map(); /* id → dataURL ('' = cvičení náhled nemá) */
+let knIdbNacteno = null, knFronta = new Set(), knFrontaTm = 0, knPozor = null;
+const jeNahled = (u) => /^data:image\/(jpeg|png|webp);base64,[\w+/=]+$/.test(u || '');
+function knIdb() {
+  return new Promise((ok, chyba) => { try { const r = indexedDB.open('trenerova-tabulka', 1); r.onupgradeneeded = () => r.result.createObjectStore('nahledy'); r.onsuccess = () => ok(r.result); r.onerror = () => chyba(r.error); } catch (e) { chyba(e); } });
+}
+function knIdbNacti() {
+  return knIdbNacteno ||= (async () => {
+    try {
+      const db = await knIdb();
+      await new Promise((ok) => { const r = db.transaction('nahledy').objectStore('nahledy').openCursor(); r.onsuccess = () => { const c = r.result; if (!c) return ok(); if (!knNahledy.has(c.key)) knNahledy.set(c.key, c.value); c.continue(); }; r.onerror = () => ok(); });
+    } catch { /* bez IndexedDB se náhledy jen stahují */ }
+  })();
+}
+async function knIdbUloz(id, u) { try { const db = await knIdb(); db.transaction('nahledy', 'readwrite').objectStore('nahledy').put(u, id); } catch { /* nevadí */ } }
+const nahledKn = (c) => c.nahled || knNahledy.get(c.id) || '';
+function knSledujNahledy() {
+  knPozor?.disconnect(); knPozor = null;
+  if (!knOkno || typeof IntersectionObserver === 'undefined') return;
+  knPozor = new IntersectionObserver((zaznamy) => {
+    for (const z of zaznamy) if (z.isIntersecting) { knFronta.add(z.target.dataset.knNahled); knPozor.unobserve(z.target); }
+    if (knFronta.size) { clearTimeout(knFrontaTm); knFrontaTm = setTimeout(knDoctiNahledy, 120); }
+  }, { rootMargin: '200px' });
+  knOkno.querySelectorAll('[data-kn-nahled]').forEach((e) => knPozor.observe(e));
+}
+async function knDoctiNahledy() {
+  const vse = [...knFronta].filter((id) => !knNahledy.has(id)), ids = vse.slice(0, 20); knFronta = new Set(vse.slice(20));
+  if (!ids.length) return;
+  try {
+    const odp = await fb('POST', ':batchGet', { documents: ids.map((id) => `projects/${FB.projekt}/databases/(default)/documents/cviceni/${id}`), mask: { fieldPaths: ['nahled'] } });
+    for (const x of odp || []) {
+      if (x.missing) { knNahledy.set(x.missing.split('/').pop(), ''); continue; }
+      if (!x.found) continue;
+      const id = x.found.name.split('/').pop(), u = zFbPoli(x.found.fields).nahled || '';
+      knNahledy.set(id, u); if (u) knIdbUloz(id, u); knUkazNahled(id, u);
+    }
+  } catch { /* bez sítě zůstane ikona, příště znovu */ }
+  if (knFronta.size) knFrontaTm = setTimeout(knDoctiNahledy, 50);
+}
+function knUkazNahled(id, u) {
+  if (!knOkno || !jeNahled(u)) return;
+  for (const e of knOkno.querySelectorAll(`[data-kn-nahled="${id}"]`)) { const i = document.createElement('img'); i.src = u; i.alt = ''; e.replaceWith(i); }
+}
 async function nactiKnihovnu(nutne = false) {
   if (knStav === 'nacita' || (!nutne && Date.now() - knCas < 30000)) return;
   knStav = 'nacita'; knCas = Date.now(); kresliKnihovnu();
-  try { knihovna = await fbSeznam('cviceni'); knStav = 'ok'; ulozKnihovnuMistne(); } catch { knStav = 'chyba'; }
+  try { knihovna = await fbSeznam('cviceni', KN_POLE); knStav = 'ok'; ulozKnihovnuMistne(); } catch { knStav = 'chyba'; } /* Kolo kknahledy: bez náhledů */
   kresliKnihovnu();
 }
 async function nahledCviceni() { /* malý obrázek 1. kroku v Plánu */
@@ -3980,7 +4025,8 @@ async function ulozDoKnihovny(nazev, popis) {
     const data = JSON.stringify({ s: await zabal({ ...dataOdkazu(), nazev }), popis, vybaveni: vybaveni(), kroky: S.kroky.length });
     const nahled = await nahledCviceni();
     const d = await fb('POST', '/cviceni', { fields: fbPole({ nazev, data, nahled, vytvoreno: new Date(), autor: fbTok?.uid || '', verze: 1 }) });
-    knihovna.unshift({ id: d.name.split('/').pop(), ...zFbPoli(d.fields) }); ulozKnihovnuMistne();
+    const nove = { id: d.name.split('/').pop(), ...zFbPoli(d.fields) }; knihovna.unshift(nove); ulozKnihovnuMistne();
+    if (jeNahled(nove.nahled)) { knNahledy.set(nove.id, nove.nahled); knIdbUloz(nove.id, nove.nahled); } /* Kolo kknahledy */
     if (!(S.nazev || '').trim()) { S.nazev = nazev; zmena(); }
     hlaska(`„${nazev}“ je v knihovně`);
   } catch { hlaska('Uložit se nepodařilo – zkontroluj připojení'); }
@@ -4003,9 +4049,10 @@ function otevriKnihovnu() {
   });
   knOkno.addEventListener('click', klikKnihovna);
   kresliKnihovnu(); nactiKnihovnu();
+  knIdbNacti().then(() => { if (knOkno && !knUprav) kresliKnihovnu(); }); /* Kolo kknahledy: náhledy z tohoto zařízení */
   if (!DOTEK) v.focus();
 }
-function zavriKnihovnu() { knOkno?.remove(); knOkno = null; }
+function zavriKnihovnu() { knOkno?.remove(); knOkno = null; knPozor?.disconnect(); knPozor = null; }
 const slovoKroku = (n) => n === 1 ? 'krok' : n >= 2 && n <= 4 ? 'kroky' : 'kroků';
 function kresliKnihovnu() {
   if (!knOkno) return;
@@ -4025,7 +4072,7 @@ function kresliKnihovnu() {
   };
   const dlazdice = (c) => {
     const d = knData(c), u = knUprav === c.id, p = knPotvrd === c.id, kroky = +d.kroky || 0;
-    const img = /^data:image\/(jpeg|png|webp);base64,[\w+/=]+$/.test(c.nahled || '') ? `<img src="${c.nahled}" alt="" loading="lazy">` : `<div class="kn-bez">${ik('knihovna')}</div>`;
+    const nh = nahledKn(c), img = jeNahled(nh) ? `<img src="${nh}" alt="" loading="lazy">` : `<div class="kn-bez"${knNahledy.has(c.id) ? '' : ` data-kn-nahled="${c.id}"`}>${ik('knihovna')}</div>`; /* Kolo kknahledy */
     const hlava = u ? `<div class="kn-uprav"><input id="knUpravNazev" maxlength="80" value="${esc(c.nazev)}" aria-label="Název"><textarea id="knUpravPopis" maxlength="500" rows="2" placeholder="Popis" aria-label="Popis">${esc(d.popis || '')}</textarea><div class="kn-r"><button type="button" class="post-tl" data-kn-zrusuprav>Zrušit</button><button type="button" class="post-tl hlavni" data-kn-ulozuprav="${c.id}">Uložit</button></div></div>`
       : `<div class="kn-nazev"><b>${oznac(c.nazev)}</b>${knKos ? '' : `<span role="button" tabindex="0" class="post-smaz" data-kn-prejm="${c.id}" title="Přejmenovat" aria-label="Přejmenovat">${ik('pero')}</span><span role="button" tabindex="0" class="post-smaz" data-kn-smaz="${c.id}" title="Smazat" aria-label="Smazat">${ik('kos')}</span>`}</div>`;
     const akce = knKos ? `<div class="post-akce"><b>Zbývá ${Math.max(1, Math.ceil(((c.vyprsi || 0) - ted) / 864e5))} dní</b><span role="button" tabindex="0" class="post-tl" data-kn-obnov="${c.id}">Vrátit</span></div>`
@@ -4035,6 +4082,7 @@ function kresliKnihovnu() {
   knOkno.querySelector('#knObsah').innerHTML = seznam.length ? `<div class="kn-mriz">${seznam.map(dlazdice).join('')}</div>`
     : `<div class="nap-prazdno">${ik(knKos ? 'kos' : slova.length ? 'lupa' : 'knihovna')}<br>${knKos ? 'Koš je prázdný' : slova.length ? 'Nic nenalezeno' : knStav === 'nacita' ? 'Načítám…' : 'Knihovna je zatím prázdná – ☰ → Uložit do knihovny'}</div>`;
   const ui = knOkno.querySelector('#knUpravNazev'); if (ui && document.activeElement?.id !== 'knUpravPopis' && document.activeElement !== ui) { ui.focus(); ui.select(); }
+  knSledujNahledy(); /* Kolo kknahledy */
 }
 async function knZmen(c, pole, puvodni, text) { /* PATCH s Vrátit */
   try {
@@ -4252,7 +4300,7 @@ const NAPOVEDA = [
   { skupina: 'Uložení a Trenér', bloky: [
     { nazev: 'Knihovna cvičení', ik: 'knihovna', ot: [
       { q: 'Jak uložím cvičení do knihovny?', a: '☰ → Uložit do knihovny. Napiš název a případně popis (podle něj půjde hledat, třeba „příjem, smečař, zóna 4“) a dej Uložit. Knihovnu vidí všichni, kdo Tabulku používají, na každém zařízení, bez přihlašování. Ukládá se vždy jako nové cvičení – nic se nepřepíše.', kw: 'knihovna ulozit cviceni sdilet popis databaze vsichni' },
-      { q: 'Jak najdu cvičení v knihovně?', a: '☰ → Knihovna. Cvičení jsou dlaždice s náhledem prvního kroku, názvem, počtem kroků, datem a vybavením. Nahoře piš do hledání – hledá v názvu, popisu i vybavení, bez ohledu na háčky a čárky, a nalezená slova zvýrazní.', kw: 'knihovna hledat najit cviceni fulltext' },
+      { q: 'Jak najdu cvičení v knihovně?', a: '☰ → Knihovna. Cvičení jsou dlaždice s náhledem prvního kroku, názvem, počtem kroků, datem a vybavením. Nahoře piš do hledání – hledá v názvu, popisu i vybavení, bez ohledu na háčky a čárky, a nalezená slova zvýrazní. Náhledy se načítají postupně, jak dlaždice přicházejí na obrazovku, a zařízení si je pamatuje – podruhé jsou hned.', kw: 'knihovna hledat najit cviceni fulltext' },
       { q: 'Přepíšu otevřením cvičení z knihovny originál?', a: 'Ne. Klepnutím na dlaždici se otevře kopie (rozdělané cvičení jde do Předchozích, vrátí ho Vrátit v hlášce). Když kopii upravíš a dáš Uložit do knihovny, uloží se jako nové cvičení s názvem „… (2)“; originál zůstane.', kw: 'knihovna otevrit kopie original prepsat' },
       { q: 'Jak zálohuji knihovnu a jak ji obnovím?', a: '☰ → Projekt (pokročilé) → Stáhnout zálohu knihovny uloží jeden soubor se všemi cvičeními a vlastními postaveními (bez koše). Sdílet zálohu ho pošle přes systémové Sdílet – třeba na Google Disk. Obnovit ze zálohy vybere soubor (na telefonu a tabletu i z Google Disku) a doplní do knihovny, co v ní chybí; nic nepřepíše a nezdvojí. Vezme i starý soubor jednoho cvičení (.trenerova.txt) a přidá ho do knihovny.', kw: 'zaloha zalohovat obnovit knihovna soubor disk google sdilet stahnout import' },
       { q: 'Jak cvičení v knihovně přejmenuji nebo smažu?', a: 'Na dlaždici klepni na tužku – změníš název i popis, Uložit (nebo Enter). Koš na dlaždici se zeptá Smazat / Ne; smazané je 14 dní v koši (tlačítko koše nahoře) a jde vrátit, pak se smaže natrvalo. Přejmenovat i mazat mohou všichni, proto jde vždy vrátit.', kw: 'knihovna prejmenovat nazev popis smazat kos vratit' },
