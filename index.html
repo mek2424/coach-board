@@ -920,14 +920,16 @@ function cestaKresby(b) {
   for (let i = 1; i < b.length - 1; i++) d += ` Q${b[i][0]} ${b[i][1]} ${zaokr((b[i][0] + b[i + 1][0]) / 2)} ${zaokr((b[i][1] + b[i + 1][1]) / 2)}`;
   const z = b[b.length - 1]; return d + ` L${z[0]} ${z[1]}`;
 }
-function kresliKresbu(o, p, vybrany) {
+function kresliKresbu(o, p, vybrany, podlaha3d = false) {
   const d = cestaKresby(o.body), w = o.sirka || SIRKA_KRESBY, kap = 'fill="none" stroke-linecap="round" stroke-linejoin="round"';
-  return `<g class="prvek kresba" data-id="${o.id}" transform="translate(${p.x} ${p.y})" style="cursor:move"><path d="${d}" ${kap} stroke="transparent" stroke-width=".6"/>`
+  const zachyt = `<g class="prvek kresba" data-id="${o.id}" transform="translate(${p.x} ${p.y})" style="cursor:move"><path d="${d}" ${kap} stroke="transparent" stroke-width=".6"/>`;
+  if (podlaha3d) return zachyt + '</g>'; /* Kolo kkresba3d: viditelná kresba ve 3D je v #postavy (kresby3D) */
+  return zachyt
     + (vybrany ? `<path d="${d}" ${kap} stroke="#FFC72C" stroke-width="${w + .14}" stroke-dasharray=".14 .1" pointer-events="none"/>` : '')
     + `<path d="${d}" ${kap} stroke="${o.barva || TYPY.kresba.barva}" stroke-width="${w}" pointer-events="none"/></g>`;
 }
 function kresliPrvek(o, p, vybrany, podlaha3d = false) {
-  if (o.typ === 'kresba') return kresliKresbu(o, p, vybrany);
+  if (o.typ === 'kresba') return kresliKresbu(o, p, vybrany, podlaha3d); /* Kolo kkresba3d */
   const t = TYPY[o.typ];
   // Kolo 3: ve 3D stojí postava v horní vrstvě; na podlaze zůstane stopa (u hráčů poloprůhledný symbol) a zorné pole
   const stopa = podlaha3d && t.stoji;
@@ -1599,6 +1601,58 @@ function oblouk3D(c, p = 1) {
   return { hl: K.proj(mx, my, 0)[2] - .01, bod: [mx, my], svg: `<g class="cara" data-id="${c.id}">${s}</g>` };
 }
 // Kolo kcary3d: útočné čáry, prodloužení a čáry zón ve 3D jako promítnuté mnohoúhelníky (šířka v metrech, ostré na každém zařízení)
+// Kolo kkresba3d: body vyhlazené cesty (stejné křivky jako cestaKresby) a pás ve 3D jako promítnuté mnohoúhelníky
+function bodyKresby(b) {
+  if (!b?.length) return [];
+  if (b.length < 3) return b.map((q) => [q[0], q[1]]);
+  const r = [[b[0][0], b[0][1]]]; let p0 = b[0];
+  for (let i = 1; i < b.length - 1; i++) {
+    const c = b[i], k = [(b[i][0] + b[i + 1][0]) / 2, (b[i][1] + b[i + 1][1]) / 2];
+    for (let j = 1; j <= 4; j++) { const t = j / 4, u = 1 - t; r.push([u * u * p0[0] + 2 * u * t * c[0] + t * t * k[0], u * u * p0[1] + 2 * u * t * c[1] + t * t * k[1]]); }
+    p0 = k;
+  }
+  const z = b[b.length - 1]; r.push([z[0], z[1]]);
+  return r;
+}
+function pasKresby3D(body, w, barva, carky = null) {
+  if (!body.length || !K) return '';
+  const pt = (x, y) => K.proj(x, y, 0).slice(0, 2).map((v) => v.toFixed(1)).join(','), h = w / 2;
+  const kotouc = (x, y) => { let t = ''; for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5; t += pt(x + Math.cos(a) * h, y + Math.sin(a) * h) + ' '; } return `<polygon points="${t.trim()}"/>`; };
+  const kusy = []; /* úseky [a, b] podél délky (čárkování výběru) */
+  const delky = [0]; for (let i = 1; i < body.length; i++) delky.push(delky[i - 1] + Math.hypot(body[i][0] - body[i - 1][0], body[i][1] - body[i - 1][1]));
+  const D = delky[delky.length - 1];
+  if (!carky) kusy.push([0, D]); else for (let t = 0; t < D; t += carky[0] + carky[1]) kusy.push([t, Math.min(D, t + carky[0])]);
+  const bodNa = (t) => { let i = 1; while (i < body.length - 1 && delky[i] < t) i++; const a = body[i - 1], b = body[i] || a, l = delky[i] - delky[i - 1] || 1, f = Math.max(0, Math.min(1, (t - delky[i - 1]) / l)); return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]; };
+  let s = '';
+  for (const [a, b] of kusy) {
+    const cesta = [bodNa(a), ...body.filter((_, i) => delky[i] > a && delky[i] < b), bodNa(b)];
+    if (!carky) for (const q of cesta) s += kotouc(q[0], q[1]); /* kulaté spoje a konce */
+    for (let i = 1; i < cesta.length; i++) {
+      const [x1, y1] = cesta[i - 1], [x2, y2] = cesta[i], d = Math.hypot(x2 - x1, y2 - y1); if (d < 1e-4) continue;
+      const nx = -(y2 - y1) / d * h, ny = (x2 - x1) / d * h;
+      s += `<polygon points="${pt(x1 + nx, y1 + ny)} ${pt(x2 + nx, y2 + ny)} ${pt(x2 - nx, y2 - ny)} ${pt(x1 - nx, y1 - ny)}"/>`;
+    }
+  }
+  return `<g fill="${barva}" pointer-events="none">${s}</g>`;
+}
+function kresby3D() {
+  let s = '';
+  for (const o of poradiKresleni()) {
+    if (o.typ !== 'kresba') continue;
+    const q = polohy()[o.id]; if (!q) continue;
+    const body = bodyKresby(o.body).map(([x, y]) => [x + q.x, y + q.y]), w = o.sirka || SIRKA_KRESBY;
+    if (jeVybrano('prvek', o.id)) s += pasKresby3D(body, w + .14, '#FFC72C', [.14, .1]);
+    s += pasKresby3D(body, w, o.barva || TYPY.kresba.barva);
+  }
+  return `<g class="kresby-3d">${s}</g>`;
+}
+// Kolo kkresba3d: rozpracovaný tah ve 3D jako promítnutý pás navrch #postavy
+function tahKresby3D() {
+  if (!je3D() || tah?.druh !== 'kresba') return;
+  let g = $('#tahKresby3D');
+  if (!g) { g = document.createElementNS('http://www.w3.org/2000/svg', 'g'); g.id = 'tahKresby3D'; $('#postavy').appendChild(g); }
+  g.innerHTML = pasKresby3D(bodyKresby(tah.body), SIRKA_KRESBY, kresbaBarva);
+}
 function caryPodlahy3D() {
   const L = [], cele = S.kurt === 'cele';
   const pridej = (x1, y1, x2, y2, w, carky, op = 1) => L.push({ x1, y1, x2, y2, w, carky, op });
@@ -1708,7 +1762,7 @@ function vykresliPostavy() {
   }
   // Kolo kpanel (206A): úchyty délky, rozestupu a šipek ve 3D navrch, ať je nezakryje postava, zeď ani odraz
   const navrch = vyber && !vice ? uchytyPodlahy.map((u) => { const b = K.proj(u.x, u.y, 0); return `<circle class="uchyt" data-role="${u.role}" cx="${b[0]}" cy="${b[1]}" r="${DOTEK ? 16 : 12}" fill="transparent" style="pointer-events:auto;cursor:grab"/><circle class="uchyt" data-role="${u.role}" cx="${b[0]}" cy="${b[1]}" r="7" fill="${u.barva}" stroke="#1B2430" stroke-width="1.5" style="pointer-events:auto;cursor:grab"/>`; }).join('') : '';
-  vrstva.innerHTML = caryPodlahy3D() + [...za, ...polozky.filter((x) => x.sit), ...pred].map((x) => x.svg).join('') + tocUchyt + navrch; /* Kolo kcary3d, kpanel */
+  vrstva.innerHTML = caryPodlahy3D() + kresby3D() + [...za, ...polozky.filter((x) => x.sit), ...pred].map((x) => x.svg).join('') + tocUchyt + navrch; /* Kolo kcary3d, kpanel */
 }
 
 // ------------------------------------------------------------ ovládání kamery: zavřít a přesunout
@@ -2679,6 +2733,7 @@ plocha.addEventListener('pointerdown', (ev) => {
     $('#vrstvaPrvku').appendChild(el);
     tah = { druh: 'kresba', body: [[p.x, p.y]], el };
     el.setAttribute('d', cestaKresby(tah.body));
+    if (je3D()) el.setAttribute('stroke', 'transparent'); /* Kolo kkresba3d: ve 3D se tah kreslí promítnutě (tahKresby3D) */
     plocha.setPointerCapture(ev.pointerId); return;
   }
   if (nastroj && TYPY[zakladTypu(nastroj)]) { const typ = nastroj; nastroj = null; zvyrazniNastroj(); vloz(typ, p); return; }
@@ -2728,7 +2783,7 @@ plocha.addEventListener('pointermove', (ev) => {
   if (tah?.druh === 'gesto' || tah?.druh === 'gesto2d') { gesto(); return; } /* Kolo kzoom */
   if (tah?.druh === 'kresba') { /* Kolo kkresba */
     for (const e of ev.getCoalescedEvents?.() || [ev]) { const q = naMetry(e), b = tah.body[tah.body.length - 1]; if (Math.hypot(q.x - b[0], q.y - b[1]) >= .04) tah.body.push([q.x, q.y]); }
-    tah.el.setAttribute('d', cestaKresby(tah.body)); return;
+    tah.el.setAttribute('d', cestaKresby(tah.body)); tahKresby3D(); return;
   }
   if (!tah) {
     if (nastroj && CARY[nastroj]) { const m = cilPrichyceni(naMetry(ev), { typ: nastroj }); if (JSON.stringify(m) !== JSON.stringify(magnet)) { magnet = m; vykresliUchyty(); } }
@@ -2848,7 +2903,7 @@ function dokonciKresbu(body) {
 }
 function konecTahu(ev) {
   if (!tah) return;
-  if (tah.druh === 'kresba') { const t = tah; tah = null; t.el.remove(); dokonciKresbu(t.body); return; } /* Kolo kkresba */
+  if (tah.druh === 'kresba') { const t = tah; tah = null; t.el.remove(); $('#tahKresby3D')?.remove(); dokonciKresbu(t.body); return; } /* Kolo kkresba */
   if (magnet) { blikni(magnet); magnet = null; }
   if (tah.druh === 'kamera' || tah.druh === 'gesto' || tah.druh === 'gesto2d') { tah = null; plocha.style.cursor = ''; plocha.classList.remove('tahne'); uloz(); return; }
   if (tah.druh === 'oblast') {
