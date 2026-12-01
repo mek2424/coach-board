@@ -165,14 +165,17 @@ svg.ik.fa { fill: currentColor; stroke: none; width: 16px; height: 16px; }
 .post-rot .rot svg { width: 100%; height: auto; display: block; }
 .post-rot .rot b { font-size: 11.5px; font-weight: 600; }
 /* Kolo kvlastni: Vlastní postavení */
-.post-vl { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
-.post-vl-hlava { display: flex; align-items: center; gap: 6px; } .post-vl-hlava > b { font-size: 13px; margin-right: auto; }
+.post-vl { display: flex; flex-direction: column; gap: 6px; }
+.post-sit .post-sit-vl { border-style: dashed; } .post-sit-vl em { font-style: normal; font-size: 11.5px; background: var(--paper); border-radius: 999px; padding: 0 6px; margin-left: 5px; color: var(--ink-soft); }
+.post-rot { grid-template-columns: repeat(3, minmax(0, 1fr)); } /* Kolo kvlastni2: dlaždice stejně široké i s dlouhým názvem */
+.post-vl-hlava { display: flex; align-items: center; gap: 6px; justify-content: flex-end; } .post-vl-hlava > b { display: none; }
 .post-tl { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--paper); color: var(--ink-soft); cursor: pointer; font-weight: 600; font-size: 12.5px; white-space: nowrap; }
 .post-tl svg.ik { width: 13px; height: 13px; } .post-tl[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand-dark); }
 .post-tl.hlavni { background: var(--brand); color: #fff; } .post-tl.smaz { background: #c62828; color: #fff; }
 .post-form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; } .post-form input { flex: 1; min-width: 120px; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); color: var(--ink); font: inherit; }
 .post-vlastni .rot { position: relative; } .post-vlastni .rot b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.post-smaz { position: absolute; top: 2px; right: 2px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--card); color: var(--ink-soft); box-shadow: var(--shadow); }
+.post-nazev { display: flex; align-items: center; gap: 2px; width: 100%; } .post-nazev b { flex: 1; text-align: center; }
+.post-smaz { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--card); color: var(--ink-soft); box-shadow: var(--shadow); }
 .post-smaz svg.ik { width: 12px; height: 12px; }
 .post-akce { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border-radius: 7px; background: rgba(0,0,0,.35); }
 .post-nacita { width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--brand); border-radius: 50%; animation: tocit .8s linear infinite; } @keyframes tocit { to { transform: rotate(360deg); } }
@@ -2178,7 +2181,7 @@ async function ulozVlastni(nazev, system) {
   try {
     const d = await fb('POST', '/postaveni', { fields: fbPole(zaznam) });
     vlastni.push({ id: d.name.split('/').pop(), ...zFbPoli(d.fields) }); ulozVlastniMistne();
-    postSys = system; try { localStorage.setItem('trenerova-tabulka:post-system', postSys); } catch { /* nevadí */ }
+    postSys = system; postSit = 'vlastni'; try { localStorage.setItem('trenerova-tabulka:post-system', postSys); } catch { /* nevadí */ }
     hlaska('Postavení uloženo');
   } catch { hlaska('Uložit se nepodařilo – zkontroluj připojení'); }
   if (skupina === 'postaveni') vykresliZasobnik();
@@ -2234,23 +2237,25 @@ function sekceVlastni() {
     const potvrd = postPotvrd === v.id;
     const akce = postKos ? `<span class="post-akce"><span role="button" tabindex="0" class="post-tl" data-post-obnov="${v.id}">Vrátit</span></span>`
       : potvrd ? `<span class="post-akce potvrd"><span role="button" tabindex="0" class="post-tl smaz" data-post-ano="${v.id}">${ik('kos')}Smazat</span><span role="button" tabindex="0" class="post-tl" data-post-ne="1">Ne</span></span>`
-      : `<span role="button" tabindex="0" class="post-smaz" data-post-smaz="${v.id}" title="Smazat" aria-label="Smazat">${ik('kos')}</span>`;
-    return `<div class="rot vl${potvrd ? ' potvrzuje' : ''}" data-post-vl="${postKos ? '' : v.id}" role="button" tabindex="0" title="${esc(v.nazev)}">${miniVlastni(v)}<b>${esc(v.nazev)}</b>${akce}</div>`;
+      : '';
+    const kos = !postKos && !potvrd ? `<span role="button" tabindex="0" class="post-smaz" data-post-smaz="${v.id}" title="Smazat" aria-label="Smazat">${ik('kos')}</span>` : '';
+    return `<div class="rot vl${potvrd ? ' potvrzuje' : ''}" data-post-vl="${postKos ? '' : v.id}" role="button" tabindex="0" title="${esc(v.nazev)}">${miniVlastni(v)}<span class="post-nazev"><b>${esc(v.nazev)}</b>${kos}</span>${akce}</div>`;
   }).join('')}</div>`;
   return `<div class="post-vl">${h}</div>`;
 }
 function panelPostaveni() {
   const chip = (a, v, n, zv) => `<button type="button" data-${a}="${v}" aria-pressed="${zv}">${n}</button>`;
   let h = `<div class="seg post-sys">${chip('post-sys', '51', '5+1', postSys === '51')}${chip('post-sys', '62', '4+2', postSys === '62')}</div>`; /* Kolo kpost62 */
-  h += `<div class="post-sit">${SITUACE.map(([k, n]) => chip('post-sit', k, n, postSit === k)).join('')}</div>`;
+  const nVlastni = vlastni.filter((v) => !v.smazano && (v.system || '51') === postSys).length; /* Kolo kvlastni2 (260A) */
+  h += `<div class="post-sit">${SITUACE.map(([k, n]) => chip('post-sit', k, n, postSit === k)).join('')}<button type="button" class="post-sit-vl" data-post-sit="vlastni" aria-pressed="${postSit === 'vlastni'}">Vlastní${nVlastni ? `<em>${nVlastni}</em>` : ''}</button></div>`;
   const strana = S.kurt === 'pul' ? 'H' : postStrana, hracky = hrackyKPrevzeti(strana); // Kolo kprevzit
   let volby = S.kurt === 'cele' ? `<div class="seg post-strana">${chip('post-strana', 'L', 'Levá strana', postStrana === 'L')}${chip('post-strana', 'P', 'Pravá strana', postStrana === 'P')}</div>` : '';
-  if (hracky) volby += `<div class="seg post-zdroj">${chip('post-prevzit', '0', 'Nové', !postPrevzit)}${chip('post-prevzit', '1', 'Převzít', postPrevzit)}</div>`;
+  if (hracky) volby += `<div class="seg post-zdroj">${chip('post-prevzit', '1', 'Přesunout hráčky', postPrevzit)}${chip('post-prevzit', '0', 'Přidat nové', !postPrevzit)}</div>`; /* Kolo kvlastni2 (261A) */
   if (volby) h += `<div class="post-volby">${volby}</div>`;
   const nahled = postPrevzit ? hracky : null;
   const n = postSys === '62' ? 'N1' : 'N'; /* Kolo kpost62: 6-2 jen 3 rotace, nahrává zadní N1 */
+  if (postSit === 'vlastni') return h + sekceVlastni(); /* Kolo kvlastni2: místo rotací vlastní */
   h += `<div class="post-rot">${(postSys === '62' ? [1, 6, 5] : [1, 2, 3, 4, 5, 6]).map((z) => `<button type="button" class="rot" data-post-rot="${z}" title="Nahrávač v zóně ${z}" aria-label="Nahrávač v zóně ${z}">${miniPostaveni(postSit, z, strana, nahled)}<b>${n} v zóně ${z}</b></button>`).join('')}</div>`;
-  h += sekceVlastni(); /* Kolo kvlastni */
   return h;
 }
 function vykresliZasobnik() {
@@ -3947,10 +3952,10 @@ const NAPOVEDA = [
   { skupina: 'Postavení', bloky: [
     { nazev: 'Šestkové postavení', ik: 'postaveni', ot: [
       { q: 'Jak rozestavím šest hráček podle rotace?', a: 'Otevři Postavení. Nahoře vyber systém 5+1 nebo 4+2, situaci (Příjem, Výchozí, Balon zdarma, obrany Kůl / Handa / Střed), na celém hřišti stranu, a pak klepni na náhled rotace – podle toho, ve které zóně je nahrávač. Hráčky, které jsou spolu na kříž, mají stejnou barvu.', kw: 'postaveni rotace sestka prijem vychozi vyckavaci obrana nahravac zona system 5+1 4+2 5-1 barvy kriz', obr: 'postaveni' },
-      { q: 'Jak uložím vlastní postavení?', a: 'Rozestav hráčky na jedné straně hřiště (jak chceš), otevři Postavení a dole u Vlastní klepni na Uložit současné. Napiš název, zkontroluj systém 5+1 nebo 4+2 (předvyplní se podle přepínače nahoře) a dej Uložit (nebo Enter). Uloží se hráčky na zvolené straně – čísla, barvy, typy i natočení. Uložená postavení vidí všichni, kdo Tabulku používají, na každém zařízení, bez přihlašování.', kw: 'vlastni postaveni ulozit moje sdilene nazev 5+1 4+2 ulozene' },
-      { q: 'Jak vložím vlastní postavení?', a: 'V Postavení vyber systém a stranu a klepni na dlaždici pod Vlastní. Jako u rotací platí Nové | Převzít: Převzít přesune šest hráček z předchozího kroku na nejbližší uložená místa, Nové přidá uložené figurky (stejné číslo na této straně se jen přesune). Na pravé straně se postavení otočí zrcadlově.', kw: 'vlastni postaveni vlozit pouzit dlazdice prevzit nove' },
-      { q: 'Jak smažu vlastní postavení a jak ho vrátím?', a: 'Na dlaždici klepni na koš a potvrď Smazat. Postavení jde do koše – vrátíš ho tlačítkem Vrátit v hlášce, nebo do 14 dnů z koše (ikona koše vedle Uložit současné ukazuje, kolik v něm je). Po 14 dnech se smaže natrvalo. Mazat mohou všichni, proto se vždy ptá. Bez internetu se ukazují postavení uložená naposledy v tomto zařízení a ukládat ani mazat nejde.', kw: 'smazat vlastni postaveni kos vratit obnovit 14 dni' },
-      { q: 'Co dělá Nové a Převzít?', a: 'Když už je na straně přesně šest hráček, Převzít je přesune do vybraného postavení – čísla, barvy i typy zůstanou. Nové přidá šest nových figurek. Náhledy rotací ukazují čísla a barvy tvých hráček.', kw: 'prevzit nove postaveni hracky' },
+      { q: 'Jak uložím vlastní postavení?', a: 'Rozestav hráčky na jedné straně hřiště (jak chceš), otevři Postavení, klepni na štítek Vlastní (poslední za situacemi) a pak na Uložit současné. Napiš název, zkontroluj systém 5+1 nebo 4+2 (předvyplní se podle přepínače nahoře) a dej Uložit (nebo Enter). Uloží se hráčky na zvolené straně – čísla, barvy, typy i natočení. Uložená postavení vidí všichni, kdo Tabulku používají, na každém zařízení, bez přihlašování.', kw: 'vlastni postaveni ulozit moje sdilene nazev 5+1 4+2 ulozene' },
+      { q: 'Jak vložím vlastní postavení?', a: 'V Postavení vyber systém a stranu, klepni na štítek Vlastní (číslo na něm říká, kolik jich je) a pak na dlaždici. Jako u rotací platí Přesunout hráčky | Přidat nové: Přesunout hráčky přesune šest hráček z předchozího kroku na nejbližší uložená místa, Přidat nové přidá uložené figurky (stejné číslo na této straně se jen přesune). Na pravé straně se postavení otočí zrcadlově.', kw: 'vlastni postaveni vlozit pouzit dlazdice prevzit nove' },
+      { q: 'Jak smažu vlastní postavení a jak ho vrátím?', a: 'Na dlaždici klepni na koš a potvrď Smazat. Postavení jde do koše – vrátíš ho tlačítkem Vrátit v hlášce, nebo do 14 dnů z koše (ikona koše vedle Uložit současné ve Vlastních ukazuje, kolik v něm je). Po 14 dnech se smaže natrvalo. Mazat mohou všichni, proto se vždy ptá. Bez internetu se ukazují postavení uložená naposledy v tomto zařízení a ukládat ani mazat nejde.', kw: 'smazat vlastni postaveni kos vratit obnovit 14 dni' },
+      { q: 'Co dělá Přesunout hráčky a Přidat nové?', a: 'Přepínač se ukáže, když už na straně stojí přesně šest hráček. Přesunout hráčky vezme tyhle hráčky a jen je přesune do vybraného postavení – čísla, barvy i typy zůstanou a při přehrávání do něj přeběhnou. Přidat nové přidá dalších šest figurek (původní zůstanou). Náhledy rotací ukazují čísla a barvy tvých hráček.', kw: 'prevzit nove presunout pridat postaveni hracky' },
       { q: 'Jak funguje postavení 4+2?', a: 'Dvě nahrávačky na kříž, bez libera. Nahrává vždy ta vzadu (N1) – rotace jsou proto jen tři: N1 v zóně 1, 6 a 5. Přední nahrávačka (N2) útočí. Ostatní hráčky mají čísla 1–4, dvojice na kříž mají stejnou barvu. V obranách přebíhá N1 do zóny 1. Systém si aplikace pamatuje.', kw: '4+2 4-2 42 6-2 dve nahravacky dva nahravaci 4-2 bez libera system rotace' }
     ] }
   ] },
@@ -3982,7 +3987,7 @@ const NAPOVEDA = [
   ] }
 ];
 const napNorm = (t) => { t = String(t || '').toLowerCase().normalize('NFD'); let o = ''; for (const z of t) { const c = z.charCodeAt(0); if (c < 0x300 || c > 0x36f) o += z; } return o; };
-const NAP_VERZE = 76; // Kolo knapoveda: zvýšit při přefocení snímků (service worker má soubory v cache)
+const NAP_VERZE = 77; // Kolo knapoveda: zvýšit při přefocení snímků (service worker má soubory v cache)
 const napObr = (o) => o.obr ? `<img class="nap-obr" loading="lazy" src="napoveda/${o.obr}.webp?v=${NAP_VERZE}" alt="" width="1280" height="800">` : '';
 const napOdpoved = (o) => `${esc(o.a)}${napObr(o)}`;
 let napOkno = null;
