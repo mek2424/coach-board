@@ -2018,7 +2018,17 @@ let postSys = '51';
 try { if (localStorage.getItem('trenerova-tabulka:post-system') === '62') postSys = '62'; } catch (e) {}
 const BARVY_ROLI = { S: '#c62828', B: '#1f4fa8', N: '#339933', U: '#339933', L: '#f2c200' }; /* Kolo kpost62: dvojice na kříž stejnou barvou z palety, nahrávačky meteorská zelená */
 const barvaRole = (k) => BARVY_ROLI[k[0]] || (k === '1' || k === '2' ? BARVY_ROLI.S : BARVY_ROLI.B);
-let postSit = 'prijem', postStrana = 'L';
+let postSit = 'prijem', postStrana = 'L'; /* postStrana: 'L' | 'P' | 'O' (obě, kolo kdvatymy) */
+// Kolo kdvatymy (262A): strana, na kterou se vkládá (Obě → při vkládání postupně L a P, jinak levá); soupeř při Obě šedě
+const stranaPost = () => S.kurt === 'pul' ? 'H' : postStrana === 'O' ? 'L' : postStrana;
+const BARVA_SOUPERE = '#4a5564';
+let vkladamObe = false;
+function vlozObe(fn) {
+  zapamatuj(); vkladamObe = true;
+  try { for (const st of ['L', 'P']) { postStrana = st; fn(); } } finally { vkladamObe = false; postStrana = 'O'; }
+  if (skupina) zavriSkupinu();
+}
+const naObe = () => postStrana === 'O' && S.kurt === 'cele';
 // rozestavení pro situaci a rotaci (nahrávač v zóně z): štítek → [šířka, hloubka]
 function sestavPostaveni(sit, z) {
   if (postSys === '62') return POST62[sit][z]; /* Kolo kpost62 */
@@ -2084,8 +2094,8 @@ function prevzetiPostaveni(sit, z, strana, hracky) {
   return { role, misto, hr };
 }
 function vlozPostaveni(sit, z) {
-  zapamatuj();
-  const strana = S.kurt === 'pul' ? 'H' : postStrana, hr = sestavPostaveni(sit, z), k = krok();
+  if (!vkladamObe) zapamatuj();
+  const strana = stranaPost(), hr = sestavPostaveni(sit, z), k = krok();
   const hracky = postPrevzit ? hrackyKPrevzeti(strana) : null; // Kolo kprevzit
   if (hracky) {
     const pv = prevzetiPostaveni(sit, z, strana, hracky);
@@ -2098,7 +2108,7 @@ function vlozPostaveni(sit, z) {
     const p = naHriste(strana, q);
     let o = tymu.find((x) => x.popis === stitek);
     if (!o) {
-      o = { id: noveId(), typ: 'kruh', popis: stitek, barva: barvaRole(stitek), tym: strana, role: stitek }; // Kolo kprevzit: role, kpost62: barva dvojice
+      o = { id: noveId(), typ: 'kruh', popis: stitek, barva: vkladamObe && strana === 'P' ? BARVA_SOUPERE : barvaRole(stitek), tym: strana, role: stitek }; /* Kolo kdvatymy: soupeř šedě */ // Kolo kprevzit: role, kpost62: barva dvojice
       S.prvky.push(o);
       for (let j = S.cur; j < S.kroky.length; j++) S.kroky[j].pos[o.id] = { x: p.x, y: p.y, r: p.r };
     } else k.pos[o.id] = { ...(k.pos[o.id] || {}), x: p.x, y: p.y, r: p.r };
@@ -2175,7 +2185,7 @@ function hrackyNaStrane(strana) { /* hráčky na straně v aktuálním kroku (ja
   return S.prvky.filter((o) => { if (!HRACKY.includes(o.typ) || !k[o.id]) return false; const [a, h] = zHriste(strana, k[o.id]); return a > -2.5 && a < 11.5 && h > -.3 && h < 11.5; });
 }
 async function ulozVlastni(nazev, system) {
-  const strana = S.kurt === 'pul' ? 'H' : postStrana, zakl = naHriste(strana, [0, 0]).r, k = krok().pos;
+  const strana = stranaPost(), zakl = naHriste(strana, [0, 0]).r, k = krok().pos;
   const hracky = hrackyNaStrane(strana).map((o) => { const [a, h] = zHriste(strana, k[o.id]); return { typ: o.typ, popis: o.popis || '', barva: o.barva || TYPY[o.typ].barva, role: o.role || '', a: zaokr(a), h: zaokr(h), r: Math.round((((k[o.id].r || 0) - zakl) % 360 + 540) % 360 - 180) }; });
   const zaznam = { nazev, system, data: JSON.stringify({ hracky }), vytvoreno: new Date(), autor: fbTok?.uid || '', verze: 1 };
   try {
@@ -2198,8 +2208,8 @@ async function oznacSmazane(id, smazat) {
 }
 function vlozVlastni(v) {
   const hr = hrackyVlastni(v); if (!hr.length) return;
-  zapamatuj();
-  const strana = S.kurt === 'pul' ? 'H' : postStrana, zakl = naHriste(strana, [0, 0]).r, k = krok();
+  if (!vkladamObe) zapamatuj();
+  const strana = stranaPost(), zakl = naHriste(strana, [0, 0]).r, k = krok();
   const prevzit = postPrevzit && hr.length === 6 ? hrackyKPrevzeti(strana) : null;
   if (prevzit) { /* 254A: Převzít – 6 hráček z předchozího kroku na nejbližší uložená místa */
     const src = zdrojPostaveni(), kde = (o) => zHriste(strana, src[o.id]);
@@ -2212,7 +2222,7 @@ function vlozVlastni(v) {
       const m = naHriste(strana, [q.a, q.h]), p = { x: m.x, y: m.y, r: zakl + q.r };
       let o = q.popis ? tymu.find((x) => x.popis === q.popis && !pouzite.has(x.id)) : null;
       if (o) { pouzite.add(o.id); k.pos[o.id] = { ...(k.pos[o.id] || {}), ...p }; continue; }
-      o = { id: noveId(), typ: HRACKY.includes(q.typ) ? q.typ : 'kruh', popis: q.popis, barva: q.barva, tym: strana, ...(q.role ? { role: q.role } : {}) };
+      o = { id: noveId(), typ: HRACKY.includes(q.typ) ? q.typ : 'kruh', popis: q.popis, barva: vkladamObe && strana === 'P' ? BARVA_SOUPERE : q.barva, tym: strana, ...(q.role ? { role: q.role } : {}) };
       S.prvky.push(o); pouzite.add(o.id);
       for (let j = S.cur; j < S.kroky.length; j++) S.kroky[j].pos[o.id] = { ...p };
     }
@@ -2248,8 +2258,8 @@ function panelPostaveni() {
   let h = `<div class="seg post-sys">${chip('post-sys', '51', '5+1', postSys === '51')}${chip('post-sys', '62', '4+2', postSys === '62')}</div>`; /* Kolo kpost62 */
   const nVlastni = vlastni.filter((v) => !v.smazano && (v.system || '51') === postSys).length; /* Kolo kvlastni2 (260A) */
   h += `<div class="post-sit">${SITUACE.map(([k, n]) => chip('post-sit', k, n, postSit === k)).join('')}<button type="button" class="post-sit-vl" data-post-sit="vlastni" aria-pressed="${postSit === 'vlastni'}">Vlastní${nVlastni ? `<em>${nVlastni}</em>` : ''}</button></div>`;
-  const strana = S.kurt === 'pul' ? 'H' : postStrana, hracky = hrackyKPrevzeti(strana); // Kolo kprevzit
-  let volby = S.kurt === 'cele' ? `<div class="seg post-strana">${chip('post-strana', 'L', 'Levá strana', postStrana === 'L')}${chip('post-strana', 'P', 'Pravá strana', postStrana === 'P')}</div>` : '';
+  const strana = stranaPost(), hracky = hrackyKPrevzeti(strana); // Kolo kprevzit
+  let volby = S.kurt === 'cele' ? `<div class="seg post-strana">${chip('post-strana', 'L', 'Levá strana', postStrana === 'L')}${chip('post-strana', 'P', 'Pravá strana', postStrana === 'P')}${chip('post-strana', 'O', 'Obě strany', postStrana === 'O')}</div>` : '';
   if (hracky) volby += `<div class="seg post-zdroj">${chip('post-prevzit', '1', 'Přesunout hráčky', postPrevzit)}${chip('post-prevzit', '0', 'Přidat nové', !postPrevzit)}</div>`; /* Kolo kvlastni2 (261A) */
   if (volby) h += `<div class="post-volby">${volby}</div>`;
   const nahled = postPrevzit ? hracky : null;
@@ -3594,7 +3604,7 @@ document.querySelector('.nt[data-sk="mic"]').insertAdjacentHTML('afterbegin', `<
 $('#zasobnik').addEventListener('click', (e) => {
   if (skupina !== 'postaveni') return;
   const t = e.target.closest('[data-post-ulozit],[data-post-kos],[data-post-form-sys],[data-post-form-ok],[data-post-form-x],[data-post-smaz],[data-post-ano],[data-post-ne],[data-post-obnov],[data-post-vl]'); if (!t) return;
-  const d = t.dataset, strana = S.kurt === 'pul' ? 'H' : postStrana;
+  const d = t.dataset, strana = stranaPost();
   if (d.postUlozit) {
     if (postForm) postForm = null;
     else if (!hrackyNaStrane(strana).length) { hlaska('Na této straně hřiště nejsou hráčky'); return; }
@@ -3607,7 +3617,7 @@ $('#zasobnik').addEventListener('click', (e) => {
   else if (d.postNe) postPotvrd = null;
   else if (d.postAno) { postPotvrd = null; oznacSmazane(d.postAno, true); }
   else if (d.postObnov) { oznacSmazane(d.postObnov, false); return; }
-  else if (d.postVl) { const v = vlastni.find((x) => x.id === d.postVl); if (v) vlozVlastni(v); return; }
+  else if (d.postVl) { const v = vlastni.find((x) => x.id === d.postVl); if (v) { if (naObe()) vlozObe(() => vlozVlastni(v)); else vlozVlastni(v); } return; } /* Kolo kdvatymy */
   vykresliZasobnik();
 });
 $('#zasobnik').addEventListener('keydown', (e) => { /* psaní názvu nejde do zkratek editoru; Enter uloží, Esc zruší */
@@ -3623,7 +3633,7 @@ $('#zasobnik').addEventListener('click', (e) => {
   else if (b.dataset.postSit) { postSit = b.dataset.postSit; vykresliZasobnik(); }
   else if (b.dataset.postStrana) { postStrana = b.dataset.postStrana; vykresliZasobnik(); }
   else if (b.dataset.postPrevzit) { postPrevzit = b.dataset.postPrevzit === '1'; vykresliZasobnik(); } // Kolo kprevzit
-  else if (b.dataset.postRot) vlozPostaveni(postSit, +b.dataset.postRot);
+  else if (b.dataset.postRot) { if (naObe()) vlozObe(() => vlozPostaveni(postSit, +b.dataset.postRot)); else vlozPostaveni(postSit, +b.dataset.postRot); } /* Kolo kdvatymy */
 });
 document.querySelectorAll('.nt[data-sk]').forEach((b) => b.addEventListener('click', () => {
   skupina = skupina === b.dataset.sk ? null : b.dataset.sk; zavriZony();
@@ -3951,7 +3961,8 @@ const NAPOVEDA = [
   ] },
   { skupina: 'Postavení', bloky: [
     { nazev: 'Šestkové postavení', ik: 'postaveni', ot: [
-      { q: 'Jak rozestavím šest hráček podle rotace?', a: 'Otevři Postavení. Nahoře vyber systém 5+1 nebo 4+2, situaci (Příjem, Výchozí, Balon zdarma, obrany Kůl / Handa / Střed), na celém hřišti stranu, a pak klepni na náhled rotace – podle toho, ve které zóně je nahrávač. Hráčky, které jsou spolu na kříž, mají stejnou barvu.', kw: 'postaveni rotace sestka prijem vychozi vyckavaci obrana nahravac zona system 5+1 4+2 5-1 barvy kriz', obr: 'postaveni' },
+      { q: 'Jak rozestavím šest hráček podle rotace?', a: 'Otevři Postavení. Nahoře vyber systém 5+1 nebo 4+2, situaci (Příjem, Výchozí, Balon zdarma, obrany Kůl / Handa / Střed), na celém hřišti stranu (Levá, Pravá nebo Obě strany), a pak klepni na náhled rotace – podle toho, ve které zóně je nahrávač. Hráčky, které jsou spolu na kříž, mají stejnou barvu.', kw: 'postaveni rotace sestka prijem vychozi vyckavaci obrana nahravac zona system 5+1 4+2 5-1 barvy kriz', obr: 'postaveni' },
+      { q: 'Jak rozestavím dva týmy proti sobě?', a: 'V Postavení zvol Obě strany a klepni na rotaci (nebo na vlastní postavení). Jedním klepnutím se rozestaví tvůj tým vlevo a soupeř vpravo ve stejné rotaci; nové figurky soupeře jsou šedé, ať se týmy rozliší. Jedno Zpět vrátí obě strany. Když chceš soupeře v jiné rotaci, přepni na Pravá strana a klepni na jinou.', kw: 'dva tymy souper proti sobe obe strany 12 hracek protihraci' },
       { q: 'Jak uložím vlastní postavení?', a: 'Rozestav hráčky na jedné straně hřiště (jak chceš), otevři Postavení, klepni na štítek Vlastní (poslední za situacemi) a pak na Uložit současné. Napiš název, zkontroluj systém 5+1 nebo 4+2 (předvyplní se podle přepínače nahoře) a dej Uložit (nebo Enter). Uloží se hráčky na zvolené straně – čísla, barvy, typy i natočení. Uložená postavení vidí všichni, kdo Tabulku používají, na každém zařízení, bez přihlašování.', kw: 'vlastni postaveni ulozit moje sdilene nazev 5+1 4+2 ulozene' },
       { q: 'Jak vložím vlastní postavení?', a: 'V Postavení vyber systém a stranu, klepni na štítek Vlastní (číslo na něm říká, kolik jich je) a pak na dlaždici. Jako u rotací platí Přesunout hráčky | Přidat nové: Přesunout hráčky přesune šest hráček z předchozího kroku na nejbližší uložená místa, Přidat nové přidá uložené figurky (stejné číslo na této straně se jen přesune). Na pravé straně se postavení otočí zrcadlově.', kw: 'vlastni postaveni vlozit pouzit dlazdice prevzit nove' },
       { q: 'Jak smažu vlastní postavení a jak ho vrátím?', a: 'Na dlaždici klepni na koš a potvrď Smazat. Postavení jde do koše – vrátíš ho tlačítkem Vrátit v hlášce, nebo do 14 dnů z koše (ikona koše vedle Uložit současné ve Vlastních ukazuje, kolik v něm je). Po 14 dnech se smaže natrvalo. Mazat mohou všichni, proto se vždy ptá. Bez internetu se ukazují postavení uložená naposledy v tomto zařízení a ukládat ani mazat nejde.', kw: 'smazat vlastni postaveni kos vratit obnovit 14 dni' },
@@ -3987,7 +3998,7 @@ const NAPOVEDA = [
   ] }
 ];
 const napNorm = (t) => { t = String(t || '').toLowerCase().normalize('NFD'); let o = ''; for (const z of t) { const c = z.charCodeAt(0); if (c < 0x300 || c > 0x36f) o += z; } return o; };
-const NAP_VERZE = 77; // Kolo knapoveda: zvýšit při přefocení snímků (service worker má soubory v cache)
+const NAP_VERZE = 78; // Kolo knapoveda: zvýšit při přefocení snímků (service worker má soubory v cache)
 const napObr = (o) => o.obr ? `<img class="nap-obr" loading="lazy" src="napoveda/${o.obr}.webp?v=${NAP_VERZE}" alt="" width="1280" height="800">` : '';
 const napOdpoved = (o) => `${esc(o.a)}${napObr(o)}`;
 let napOkno = null;
