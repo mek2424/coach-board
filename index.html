@@ -4007,6 +4007,52 @@ async function klikKnihovna(e) {
   }
   kresliKnihovnu();
 }
+// ------------------------------------------------------------ Kolo kzaloha: záloha knihovny (cvičení + vlastní postavení)
+async function dataZalohy() {
+  let cele = true;
+  try { const [c, p] = await Promise.all([fbSeznam('cviceni'), fbSeznam('postaveni')]); knihovna = c; vlastni = p; ulozKnihovnuMistne(); ulozVlastniMistne(); } catch { cele = false; }
+  const ven = (x) => ({ nazev: x.nazev, data: x.data, ...(x.system ? { system: x.system } : {}), ...(x.nahled ? { nahled: x.nahled } : {}), vytvoreno: x.vytvoreno ? new Date(x.vytvoreno).toISOString() : null });
+  return { cele, obsah: { format: 'trenerova-tabulka-zaloha', verze: 1, cas: new Date().toISOString(), cviceni: knihovna.filter((x) => !x.smazano).map(ven), postaveni: vlastni.filter((x) => !x.smazano).map(ven) } };
+}
+async function stahniZalohu(sdilet) {
+  zavriUlozOkno(); hlaska('Připravuji zálohu…');
+  const { cele, obsah } = await dataZalohy();
+  const f = new File([JSON.stringify(obsah)], `trenerova-tabulka-zaloha-${new Date().toISOString().slice(0, 10)}.txt`, { type: 'text/plain' });
+  if (sdilet) { try { await navigator.share({ files: [f], title: 'Záloha knihovny' }); } catch (e) { if (e?.name === 'AbortError') return; await ulozSoubor(f, f.name); } }
+  else await ulozSoubor(f, f.name);
+  hlaska(`Záloha: ${obsah.cviceni.length} cvičení, ${obsah.postaveni.length} postavení${cele ? '' : ' – bez připojení, jen co je v tomto zařízení'}`);
+}
+async function obnovZalohu(soubor) {
+  zavriUlozOkno();
+  let z = null; try { z = JSON.parse(await soubor.text()); } catch { /* níž */ }
+  if (z?.format === 'trenerova-tabulka' && z.cviceni?.kroky?.length) { /* starý soubor jednoho cvičení → do knihovny */
+    const nazev = String(z.nazev || z.cviceni.nazev || 'Cvičení').slice(0, 80), c = { ...z.cviceni, nazev }; delete c.cur;
+    z = { format: 'trenerova-tabulka-zaloha', cviceni: [{ nazev, data: JSON.stringify({ s: await zabal({ ...c, vybaveni: z.vybaveni || [] }), popis: '', vybaveni: z.vybaveni || [], kroky: c.kroky.length }) }], postaveni: [] };
+  }
+  if (z?.format !== 'trenerova-tabulka-zaloha') return hlaska('Soubor není záloha Trenérovy tabulky');
+  hlaska('Obnovuji ze zálohy…');
+  try { const [c, p] = await Promise.all([fbSeznam('cviceni'), fbSeznam('postaveni')]); knihovna = c; vlastni = p; }
+  catch { return hlaska('Obnovit jde jen s připojením k internetu'); }
+  const otisk = (x) => x.nazev + '|' + x.data;
+  let nove = 0, uz = 0, chyby = 0;
+  for (const [kol, seznam, cil] of [['cviceni', z.cviceni, knihovna], ['postaveni', z.postaveni, vlastni]]) {
+    for (const x of Array.isArray(seznam) ? seznam : []) {
+      if (!x || typeof x.nazev !== 'string' || !x.nazev.trim() || typeof x.data !== 'string') { chyby++; continue; }
+      const je = cil.find((y) => otisk(y) === otisk(x));
+      try {
+        if (je && !je.smazano) { uz++; continue; }
+        if (je) { await fb('PATCH', `/${kol}/${je.id}?updateMask.fieldPaths=smazano&updateMask.fieldPaths=vyprsi`, { fields: fbPole({ smazano: null, vyprsi: null }) }); je.smazano = null; je.vyprsi = null; nove++; continue; } /* z koše zpět */
+        const pole = { nazev: x.nazev.trim().slice(0, 80), data: x.data, vytvoreno: x.vytvoreno && !isNaN(Date.parse(x.vytvoreno)) ? new Date(x.vytvoreno) : new Date(), autor: fbTok?.uid || '', verze: 1 };
+        if (kol === 'postaveni') pole.system = x.system === '62' ? '62' : '51';
+        if (typeof x.nahled === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(x.nahled)) pole.nahled = x.nahled;
+        const d = await fb('POST', `/${kol}`, { fields: fbPole(pole) });
+        cil.push({ id: d.name.split('/').pop(), ...zFbPoli(d.fields) }); nove++;
+      } catch { chyby++; }
+    }
+  }
+  ulozKnihovnuMistne(); ulozVlastniMistne(); kresliKnihovnu(); if (skupina === 'postaveni') vykresliZasobnik();
+  hlaska(`Ze zálohy: ${nove} přidáno, ${uz} už bylo${chyby ? `, ${chyby} se nepodařilo` : ''}`);
+}
 function obnovUlozOkno() {
   if (!ulozOkno) return;
   // Kolo kmenu2: varianta A – Stáhnout video, Stáhnout obrázek kroku ▸, Projekt ▸, Poslat do Trenéra, Kopírovat odkaz pro Trenéra
@@ -4028,6 +4074,9 @@ function obnovUlozOkno() {
     (rozbalUloz.projekt ? pod('projekt', 'projekt', 'Stáhnout cvičení', 'soubor, jde znovu otevřít') +
       (lzeSdiletSoubor() ? pod('sdiletProjekt', 'sdilet', 'Poslat cvičení', 'Disk, e-mail…') : '') + // Kolo kdotrenera (124A)
       pod('otevrit', 'otevrit', 'Otevřít cvičení', '') +
+      pod('zalohaStahnout', 'knihovna', 'Stáhnout zálohu knihovny', 'všechna cvičení a postavení') + /* Kolo kzaloha */
+      (lzeSdiletSoubor() ? pod('zalohaSdilet', 'sdilet', 'Sdílet zálohu', 'Google Disk, e-mail…') : '') +
+      pod('zalohaObnovit', 'doKnihovny', 'Obnovit ze zálohy', 'ze zařízení nebo z Disku, nic nepřepíše') +
       (n.length ? skupina('nedavna', ik('nedavna'), 'Předchozí cvičení', `${n.length} v tomto zařízení`, 'nedavna', nedavnaOtevrena, ' pod') + // Kolo knedavna
         (nedavnaOtevrena ? n.map((z, i) => { let nz = ''; try { nz = JSON.parse(z.s).nazev || ''; } catch { /* nevadí */ }
           return `<button type="button" class="uloz-radek pod nedavne" data-uloz="nedavne" data-i="${i}"><span>${esc(nz || 'Bez názvu')}<small>${kdy(z.cas)}</small></span></button>`; }).join('') : '') : '') : '') +
@@ -4035,13 +4084,15 @@ function obnovUlozOkno() {
     radek('doTrenera', ik('doTrenera'), 'Poslat do Trenéra', 'odkaz a náhledy z kroků') + // Kolo kdotrenera (125A)
     radek('odkaz', ik('odkaz'), 'Kopírovat odkaz pro Trenéra', 'když Poslat nejde') +
     '<span class="del-h"></span>' + radek('napoveda', ik('otaznik'), 'Nápověda') + // Kolo knapoveda (200A)
-    '<input type="file" id="projektSoubor" accept=".json,.txt,application/json,text/plain" hidden>';
+    '<input type="file" id="projektSoubor" accept=".json,.txt,application/json,text/plain" hidden>' +
+    '<input type="file" id="zalohaSoubor" accept=".json,.txt,application/json,text/plain" hidden>';
   const tv = ulozOkno.querySelector('[data-uloz="video"]');
   if (nahravani) { tv.classList.add('nahrava'); tv.querySelector('span').innerHTML = 'Nahrávám…<small>0,0 s</small>'; }
   const un = ulozOkno.querySelector('#ulozNazev');
   un.addEventListener('input', () => { S.nazev = un.value; $('#nazev').value = un.value; uloz(); });
   un.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') un.blur(); });
   ulozOkno.querySelector('#projektSoubor').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) otevriProjekt(f); });
+  ulozOkno.querySelector('#zalohaSoubor').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) obnovZalohu(f); }); /* Kolo kzaloha */
 }
 // ------------------------------------------------------------ Kolo knapoveda: nápověda (200A–202A)
 // Kolo knapoveda (200A, 201A, 202A): obsah nápovědy Trenérovy tabulky. Skupiny → bloky → otázky; obr = snímek v napoveda/ (na rozkliknutí).
@@ -4140,10 +4191,11 @@ const NAPOVEDA = [
       { q: 'Jak uložím cvičení do knihovny?', a: '☰ → Uložit do knihovny. Napiš název a případně popis (podle něj půjde hledat, třeba „příjem, smečař, zóna 4“) a dej Uložit. Knihovnu vidí všichni, kdo Tabulku používají, na každém zařízení, bez přihlašování. Ukládá se vždy jako nové cvičení – nic se nepřepíše.', kw: 'knihovna ulozit cviceni sdilet popis databaze vsichni' },
       { q: 'Jak najdu cvičení v knihovně?', a: '☰ → Knihovna. Cvičení jsou dlaždice s náhledem prvního kroku, názvem, počtem kroků, datem a vybavením. Nahoře piš do hledání – hledá v názvu, popisu i vybavení, bez ohledu na háčky a čárky, a nalezená slova zvýrazní.', kw: 'knihovna hledat najit cviceni fulltext' },
       { q: 'Přepíšu otevřením cvičení z knihovny originál?', a: 'Ne. Klepnutím na dlaždici se otevře kopie (rozdělané cvičení jde do Předchozích, vrátí ho Vrátit v hlášce). Když kopii upravíš a dáš Uložit do knihovny, uloží se jako nové cvičení s názvem „… (2)“; originál zůstane.', kw: 'knihovna otevrit kopie original prepsat' },
+      { q: 'Jak zálohuji knihovnu a jak ji obnovím?', a: '☰ → Projekt (pokročilé) → Stáhnout zálohu knihovny uloží jeden soubor se všemi cvičeními a vlastními postaveními (bez koše). Sdílet zálohu ho pošle přes systémové Sdílet – třeba na Google Disk. Obnovit ze zálohy vybere soubor (na telefonu a tabletu i z Google Disku) a doplní do knihovny, co v ní chybí; nic nepřepíše a nezdvojí. Vezme i starý soubor jednoho cvičení (.trenerova.txt) a přidá ho do knihovny.', kw: 'zaloha zalohovat obnovit knihovna soubor disk google sdilet stahnout import' },
       { q: 'Jak cvičení v knihovně přejmenuji nebo smažu?', a: 'Na dlaždici klepni na tužku – změníš název i popis, Uložit (nebo Enter). Koš na dlaždici se zeptá Smazat / Ne; smazané je 14 dní v koši (tlačítko koše nahoře) a jde vrátit, pak se smaže natrvalo. Přejmenovat i mazat mohou všichni, proto jde vždy vrátit.', kw: 'knihovna prejmenovat nazev popis smazat kos vratit' },
     ] },
     { nazev: 'Menu ☰', ik: 'projekt', ot: [
-      { q: 'Co najdu v menu ☰?', a: 'Název cvičení, Stáhnout video, Stáhnout obrázek kroku (Malý / Velký), Uložit do knihovny, Knihovna, Projekt (pokročilé: Stáhnout / Poslat / Otevřít cvičení, Předchozí cvičení), Poslat do Trenéra, Kopírovat odkaz pro Trenéra a Nápovědu.', kw: 'menu ulozit stahnout', obr: 'menu' },
+      { q: 'Co najdu v menu ☰?', a: 'Název cvičení, Stáhnout video, Stáhnout obrázek kroku (Malý / Velký), Uložit do knihovny, Knihovna, Projekt (pokročilé: Stáhnout / Poslat / Otevřít cvičení, záloha knihovny, Předchozí cvičení), Poslat do Trenéra, Kopírovat odkaz pro Trenéra a Nápovědu.', kw: 'menu ulozit stahnout', obr: 'menu' },
       { q: 'Jak stáhnu video nebo obrázek?', a: 'Stáhnout video nahraje celé cvičení tak, jak ho vidíš (plán nebo 3D) – během nahrávání svítí Nahrávám…. Stáhnout obrázek kroku uloží aktuální krok. Ve videu ani na obrázku nejsou duchové ani kolečka připnutí. Na Androidu se soubor stáhne, na iPhonu a iPadu se otevře Sdílet.', kw: 'video obrazek stahnout export mp4 png' },
       { q: 'Jak cvičení uložím do souboru nebo přenesu jinam?', a: 'Nejjednodušší je Knihovna (☰ → Uložit do knihovny) – cvičení pak otevřeš na kterémkoli zařízení. Pro pokročilé: Projekt (pokročilé) → Stáhnout cvičení uloží soubor, který jde kdykoli otevřít přes Otevřít cvičení. Poslat cvičení ho pošle přes Sdílet (Disk, e-mail…). Předchozí cvičení drží posledních pět rozdělaných v tomto zařízení.', kw: 'projekt soubor otevrit poslat predchozi prenest' }
     ] },
@@ -4161,7 +4213,7 @@ const NAPOVEDA = [
   ] }
 ];
 const napNorm = (t) => { t = String(t || '').toLowerCase().normalize('NFD'); let o = ''; for (const z of t) { const c = z.charCodeAt(0); if (c < 0x300 || c > 0x36f) o += z; } return o; };
-const NAP_VERZE = 79; // Kolo knapoveda: zvýšit při přefocení snímků (service worker má soubory v cache)
+const NAP_VERZE = 80; // Kolo knapoveda: zvýšit při přefocení snímků (service worker má soubory v cache)
 const napObr = (o) => o.obr ? `<img class="nap-obr" loading="lazy" src="napoveda/${o.obr}.webp?v=${NAP_VERZE}" alt="" width="1280" height="800">` : '';
 const napOdpoved = (o) => `${esc(o.a)}${napObr(o)}`;
 let napOkno = null;
@@ -4214,6 +4266,9 @@ $('#jeviste').addEventListener('click', async (e) => {
   else if (a === 'napoveda') { zavriUlozOkno(); otevriNapovedu(); } // Kolo knapoveda
   else if (a === 'knihovna') otevriKnihovnu(); /* Kolo kknihovna */
   else if (a === 'doKnihovny') otevriUlozeniKnihovny();
+  else if (a === 'zalohaStahnout') stahniZalohu(false); /* Kolo kzaloha */
+  else if (a === 'zalohaSdilet') stahniZalohu(true);
+  else if (a === 'zalohaObnovit') ulozOkno.querySelector('#zalohaSoubor').click();
   else if (a === 'nedavna') { nedavnaOtevrena = !nedavnaOtevrena; obnovUlozOkno(); } // Kolo knedavna
   else if (a.startsWith('sk-')) { const k = a.slice(3); rozbalUloz[k] = !rozbalUloz[k]; obnovUlozOkno(); } // Kolo kmenu
   else if (a === 'nedavne') {
