@@ -1604,6 +1604,7 @@ function caryPodlahy3D() {
   const pridej = (x1, y1, x2, y2, w, carky, op = 1) => L.push({ x1, y1, x2, y2, w, carky, op });
   if (cele) {
     for (const x of [6, 12]) { pridej(x, 0, x, 9, CARA); pridej(x, -.2, x, -1.75, .05, [.15, .2]); pridej(x, 9.2, x, 10.75, .05, [.15, .2]); }
+    pridej(9, 0, 9, 9, CARA); /* Kolo kstred: střední čára pod sítí */
     if (S.zony.cary) for (const y of [3, 6]) pridej(0, y, 18, y, .05, [.3, .2], .75);
   } else {
     pridej(0, 3, 9, 3, CARA); pridej(-.2, 3, -1.75, 3, .05, [.15, .2]); pridej(9.2, 3, 10.75, 3, .05, [.15, .2]);
@@ -4213,7 +4214,7 @@ const NAPOVEDA = [
   ] }
 ];
 const napNorm = (t) => { t = String(t || '').toLowerCase().normalize('NFD'); let o = ''; for (const z of t) { const c = z.charCodeAt(0); if (c < 0x300 || c > 0x36f) o += z; } return o; };
-const NAP_VERZE = 80; // Kolo knapoveda: zvýšit při přefocení snímků (service worker má soubory v cache)
+const NAP_VERZE = 81; // Kolo knapoveda: zvýšit při přefocení snímků (service worker má soubory v cache)
 const napObr = (o) => o.obr ? `<img class="nap-obr" loading="lazy" src="napoveda/${o.obr}.webp?v=${NAP_VERZE}" alt="" width="1280" height="800">` : '';
 const napOdpoved = (o) => `${esc(o.a)}${napObr(o)}`;
 let napOkno = null;
