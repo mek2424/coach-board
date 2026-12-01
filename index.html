@@ -1769,6 +1769,7 @@ function vykresliPostavy() {
 const KLIC_PANELU = 'trenerova-tabulka:panel-kamery';
 let panelKamery = { zavreno: false, x: null, y: null };
 try { panelKamery = { ...panelKamery, ...JSON.parse(localStorage.getItem(KLIC_PANELU) || '{}') }; } catch { /* nevadí */ }
+if (TELEFON) panelKamery.zavreno = true; /* Kolo kkameratel: na telefonu se začíná zavřeným panelem */
 const ulozPanel = () => { if (PREHRAVAC) return; try { localStorage.setItem(KLIC_PANELU, JSON.stringify(panelKamery)); } catch { /* nevadí */ } };
 function umistiPanel() {
   for (const el of [$('#kamera'), $('#kameraOtevrit')]) {
@@ -1797,6 +1798,12 @@ $('#kameraTah').addEventListener('pointermove', (ev) => {
 $('#kameraTah').addEventListener('pointerup', () => { if (tahPanelu) { tahPanelu = null; ulozPanel(); } });
 $('#kameraTah').addEventListener('dblclick', () => { panelKamery.x = panelKamery.y = null; ulozPanel(); umistiPanel(); });
 $('#kameraZavrit').addEventListener('click', () => { panelKamery.zavreno = true; ulozPanel(); vykresli(); });
+// Kolo kkameratel: na telefonu se otevřený panel zavře, jakmile se prst dotkne hřiště (akce na hřišti proběhne normálně)
+$('#plocha').addEventListener('pointerdown', () => {
+  if (!TELEFON || !je3D() || panelKamery.zavreno) return;
+  panelKamery.zavreno = true; ulozPanel();
+  $('#kamera').hidden = true; $('#kameraOtevrit').hidden = false; umistiPanel();
+}, true);
 // zavřené ovládání (malé tlačítko) jde taky přesunout: tažení přesune, klepnutí otevře
 let tahMini = null;
 $('#kameraOtevrit').addEventListener('pointerdown', (ev) => { const r = $('#kameraOtevrit').getBoundingClientRect(); tahMini = { x0: ev.clientX, y0: ev.clientY, dx: ev.clientX - r.left, dy: ev.clientY - r.top, jede: false }; $('#kameraOtevrit').setPointerCapture(ev.pointerId); });
@@ -4238,7 +4245,7 @@ const NAPOVEDA = [
     { nazev: 'Pohled 3D', ik: 'kamera', ot: [
       { q: 'Jak přepnu do 3D?', a: 'Přepínačem Plán | 3D v horní liště. Ve 3D stojí hráčky jako figurky, míč letí vzduchem a síť je opravdová. Kreslit a posouvat jde i ve 3D.', kw: '3d plan pohled prepnout' },
       { q: 'Jak ve 3D změním délku zdi nebo konec šipky?', a: 'Stejně jako v plánu: vyber zeď, lavičku, kuličky nebo šipku a táhni za žlutý nebo bílý úchyt. Ve 3D jsou úchyty vždy navrch, i když stojí za zdí nebo figurkou.', kw: '3d uchyt delka zed lavicka sipka konec rozestup' },
-      { q: 'Jak otočím a přiblížím pohled?', a: 'Panelem kamery: posuvník otáčení (0° je uprostřed, doleva záporné, doprava kladné) a šipky o 90°, sklon posuvníkem nebo šipkami ˅ ˄ po 10°, přiblížení − / +, Celé hřiště (zruší přiblížení) a Ruka pro posun obrazu. Na počítači otáčíš pravým tlačítkem myši, posouváš Shiftem + pravým tlačítkem, přibližuješ kolečkem. Na dotyku dvěma prsty otáčíš a posouváš, sevřením přibližuješ. Panel jde přesunout za úchyt nebo schovat křížkem.', kw: 'kamera otocit natoceni stupne priblizit sklon sipky ruka posun panel', obr: '3d' },
+      { q: 'Jak otočím a přiblížím pohled?', a: 'Panelem kamery: posuvník otáčení (0° je uprostřed, doleva záporné, doprava kladné) a šipky o 90°, sklon posuvníkem nebo šipkami ˅ ˄ po 10°, přiblížení − / +, Celé hřiště (zruší přiblížení) a Ruka pro posun obrazu. Na počítači otáčíš pravým tlačítkem myši, posouváš Shiftem + pravým tlačítkem, přibližuješ kolečkem. Na dotyku dvěma prsty otáčíš a posouváš, sevřením přibližuješ. Panel jde přesunout za úchyt nebo schovat křížkem. Na telefonu je panel schovaný pod tlačítkem kamery vpravo nahoře, aby nezakrýval hřiště – klepnutím ho otevřeš a sám se schová, jakmile se dotkneš hřiště.', kw: 'kamera otocit natoceni stupne priblizit sklon sipky ruka posun panel', obr: '3d' },
       { q: 'Ukládá se pohled k cvičení?', a: 'Ano – plán nebo 3D, natočení a sklon se uloží s cvičením a stejně se otevřou i v přehrávači v Trenérovi.', kw: 'pohled ulozit kamera vychozi' }
     ] }
   ] },
