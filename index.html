@@ -895,7 +895,7 @@ const TYPY = {
   // Žíněnka: jiná barva než blok, větší zaoblení, šev po obvodu a překlad uprostřed (jako skládací žíněnka)
   zinenka:{ nazev: 'Žíněnka', tr: 'Žíněnky', sk: 'pomucky', barva: '#2e9e48', toc: true, nahled: 2.2,
             kresli: (o) => `<rect x="-1" y="-.5" width="2" height="1" rx=".22" fill="${o.barva}"/><rect x="-.88" y="-.38" width="1.76" height=".76" rx=".13" fill="none" stroke="${popisBarva(o.barva)}" stroke-opacity=".7" stroke-width=".035" stroke-dasharray=".09 .06"/><path d="M-.38 -.5V.5M.38 -.5V.5" stroke="#000" stroke-opacity=".18" stroke-width=".04"/>${text('Ž', popisBarva(o.barva), .5)}` },
-  sit:    { nazev: 'Síť', tr: 'Síť', sk: 'pomucky', barva: '#1b2430', toc: true, nahled: 3.2,
+  sit:    { nazev: 'Síť', tr: 'Síť', sk: 'pomucky', skryty: true /* Kolo kbranka: není v nabídce, stará cvičení ji zobrazí */, barva: '#1b2430', toc: true, nahled: 3.2,
             kresli: (o) => `<path d="M-1.5 -.08H1.5M-1.5 .08H1.5" stroke="${o.barva}" stroke-width=".09"/><circle cx="-1.5" r=".1" fill="${o.barva}"/><circle cx="1.5" r=".1" fill="${o.barva}"/>` },
   kuzel:  { nazev: 'Kužel', tr: 'Kužel', stoji: 'kuzel', sk: 'pomucky', barva: '#ef6c2f',
             kresli: (o) => `<circle r=".2" fill="${o.barva}" stroke="#fff" stroke-width=".04"/><circle r=".08" fill="#fff" fill-opacity=".75"/>` },
@@ -903,7 +903,7 @@ const TYPY = {
             kresli: (o) => `<circle r=".17" fill="${o.barva}" stroke="#1b2430" stroke-opacity=".5" stroke-width=".03"/><circle r=".05" fill="#1b2430" fill-opacity=".6"/>` },
   obruc:  { nazev: 'Obruč', tr: 'Obruč', sk: 'pomucky', barva: '#7b3fbf',
             kresli: (o) => `<circle r=".42" fill="none" stroke="${o.barva}" stroke-width=".07"/>` },
-  branka: { nazev: 'Branka / cíl', tr: 'Branka', sk: 'pomucky', barva: '#ffffff', toc: true, nahled: 1.8,
+  branka: { nazev: 'Branka / cíl', tr: 'Branka', stoji: 'branka' /* Kolo kbranka: ve 3D rám ⊓ 1 m */, sk: 'pomucky', barva: '#ffffff', toc: true, nahled: 1.8,
             kresli: (o) => `<path d="M-.75 .3V0H.75V.3" fill="none" stroke="${o.barva}" stroke-width=".1" stroke-linejoin="round"/><path d="M-.7 .05H.7" stroke="${o.barva}" stroke-opacity=".5" stroke-width=".04" stroke-dasharray=".08 .06"/>` },
   zebrik: { nazev: 'Žebřík', tr: 'Žebřík', sk: 'pomucky', barva: '#f2c200', toc: true, nahled: 4.2,
             kresli: (o) => `<rect x="-2" y="-.25" width="4" height=".5" fill="none" stroke="${o.barva}" stroke-width=".05"/><path d="${Array.from({ length: 8 }, (_, i) => `M${-2 + (i + 1) * 4 / 9} -.25v.5`).join('')}" stroke="${o.barva}" stroke-width=".05"/>` },
@@ -1717,6 +1717,21 @@ function vykresliPostavy() {
   for (const o of vsechnyPrvky()) {
     const t = TYPY[o.typ], q = polohy()[o.id];
     if (!t.stoji || !q) continue;
+    if (t.stoji === 'branka') { /* Kolo kbranka (300A): rám ⊓ – dvě tyčky 1 m, příčka, nožky dozadu po zemi, jemná síť */
+      const a = (q.r || 0) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), barva = o.barva || t.barva, V = 1;
+      const w = (lx, ly) => [q.x + lx * ca - ly * sa, q.y + lx * sa + ly * ca];
+      const pr = (lx, ly, z) => { const [x, y] = w(lx, ly); return K.proj(x, y, z); };
+      const m = Math.abs(K.proj(q.x, q.y, 0)[1] - K.proj(q.x, q.y, 1)[1]), sw = Math.max(1.5, .06 * m), f = (v) => v.toFixed(1);
+      const car = (A, B, barvaC, sirka, op = 1) => `<line x1="${f(A[0])}" y1="${f(A[1])}" x2="${f(B[0])}" y2="${f(B[1])}" stroke="${barvaC}" stroke-width="${sirka.toFixed(1)}" stroke-opacity="${op}" stroke-linecap="round"/>`;
+      const L0 = pr(-.75, 0, 0), L1 = pr(-.75, 0, V), P0 = pr(.75, 0, 0), P1 = pr(.75, 0, V), LZ = pr(-.75, .3, 0), PZ = pr(.75, .3, 0);
+      let sit = `<polygon points="${[L0, P0, P1, L1].map((b) => f(b[0]) + ',' + f(b[1])).join(' ')}" fill="${barva}" fill-opacity=".14"/>`;
+      for (let i = 1; i < 6; i++) sit += car(pr(-.75 + i * .25, 0, 0), pr(-.75 + i * .25, 0, V), barva, Math.max(.6, sw * .18), .45);
+      for (let i = 1; i < 4; i++) sit += car(pr(-.75, 0, i * .25), pr(.75, 0, i * .25), barva, Math.max(.6, sw * .18), .45);
+      const ram = [[L0, L1], [P0, P1], [L1, P1], [L0, LZ], [P0, PZ]];
+      const vyb = jeVybrano('prvek', o.id) ? ram.map(([A, B]) => car(A, B, '#FFC72C', sw + 5)).join('') : ram.map(([A, B]) => car(A, B, '#1b2430', sw + 1.5, .45)).join('');
+      polozky.push({ hl: K.proj(q.x, q.y, 0)[2], bod: [q.x, q.y], svg: `<g class="prvek" data-id="${o.id}">${stin(q.x, q.y, .5)}${vyb}${sit}${ram.map(([A, B]) => car(A, B, barva, sw)).join('')}</g>` });
+      continue;
+    }
     if (t.stoji === 'zed' || t.stoji === 'lavicka') {
       // Kolo 3: zeď = svislá stěna 2 m, lavička = deska ve výšce 0,45 m s nožičkami
       const a = (q.r || 0) * Math.PI / 180, L = (o.delka ?? t.vychozi.delka) / 2, ux = Math.cos(a) * L, uy = Math.sin(a) * L, barva = o.barva || t.barva;
@@ -2395,7 +2410,7 @@ function vykresliZasobnik() {
   if (skupina === 'postaveni') { box.innerHTML = panelPostaveni(); nactiVlastni(); const n = $('#postNazev'); if (n && document.activeElement !== n && postForm?.fokus) { postForm.fokus = false; n.focus(); } } /* Kolo kvlastni */
   else if (skupina === 'kresli') box.innerHTML = `<div class="mrizka"><button type="button" class="dlazdice" data-typ="kresba" title="Kreslit" aria-label="Kreslit" aria-pressed="false">${nahledTypu('kresba')}</button><button type="button" class="dlazdice kresba-barva" id="kresbaBarva" title="Barva kresby" aria-label="Barva kresby"><span style="background:${kresbaBarva}"></span></button></div>`; /* Kolo kkresba */
   else {
-  const typy = skupina === 'mic' ? ['mic', ...Object.keys(MIC2).map((d) => 'mic2.' + d)] /* Kolo kmice */ : [...(skupina === 'cary' ? Object.keys(CARY).filter((k) => k !== 'odraz') : []), ...Object.keys(TYPY).filter((k) => TYPY[k].sk === skupina)];
+  const typy = skupina === 'mic' ? ['mic', ...Object.keys(MIC2).map((d) => 'mic2.' + d)] /* Kolo kmice */ : [...(skupina === 'cary' ? Object.keys(CARY).filter((k) => k !== 'odraz') : []), ...Object.keys(TYPY).filter((k) => TYPY[k].sk === skupina && !TYPY[k].skryty)]; /* Kolo kbranka */
   const nazevNastroje = (k) => k.startsWith('mic2.') ? MIC2[k.slice(5)].nazev : (CARY[k] || TYPY[k]).nazev;
   box.innerHTML = `<div class="mrizka">${typy.map((k) =>
     `<button type="button" class="dlazdice" data-typ="${k}" title="${nazevNastroje(k)}" aria-label="${nazevNastroje(k)}" aria-pressed="false">${nahledTypu(k)}</button>`).join('')}</div>`;
@@ -4384,7 +4399,7 @@ const NAPOVEDA = [
       { q: 'Jak nastavím výšku míče?', a: 'Vyber míč a v panelu posuň táhlo výšky (0–5 m). Výška platí pro aktuální krok a ve 3D je míč opravdu ve vzduchu.', kw: 'vyska mice mic vzduch' },
       { q: 'Proč míč při přehrávání spadne?', a: 'Míč, který v kroku nemá šipku, při přehrávání padá k zemi – tak, jak by padal doopravdy. Vypneš to tlačítkem Gravitace v panelu míče.', kw: 'gravitace mic pada' },
       { q: 'Jak dám trenéra do děla nebo na vyvýšenost?', a: 'Přetáhni trenéra (nebo hráčku) na dělo či vyvýšenost – při přiblížení se ukáže pulzující kroužek a po puštění se tam usadí. Ven ho dostaneš tlačítkem Vystoupit z děla / Sestoupit v jeho panelu. Šipka vedená z děla natočí dělo i trenéra.', kw: 'delo freddy vyvysenost trener nastoupit vystoupit' },
-      { q: 'Jaké další míče a pomůcky tu jsou?', a: 'V Pomůckách najdeš dělo, koš, žíněnku, síť, kužel, čudlík, obruč, branku, žebřík, tyč, zeď, lavičku, terč, bossu, židli, překážku, figurínu, předmět s popiskem (míče najdeš pod tlačítkem Míč). Zdi a lavičce nastavíš délku, vyvýšenosti výšku.', kw: 'pomucky seznam zinenka zed lavicka' }
+      { q: 'Jaké další míče a pomůcky tu jsou?', a: 'V Pomůckách najdeš dělo, koš, žíněnku, kužel, čudlík, obruč, branku, žebřík, tyč, zeď, lavičku, terč, bossu, židli, překážku, figurínu, předmět s popiskem (míče najdeš pod tlačítkem Míč). Zdi a lavičce nastavíš délku, vyvýšenosti výšku. Ve 3D stojí všechny kromě žíněnky, čudlíku, obruče, terče, žebříku a předmětu s popiskem, které leží na zemi.', kw: 'pomucky seznam zinenka zed lavicka branka cil 3d stoji' }
     ] }
   ] },
   { skupina: 'Kreslení šipek', bloky: [
