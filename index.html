@@ -1002,6 +1002,8 @@ function kresliPrvek(o, p, vybrany, podlaha3d = false) {
   return `<g class="prvek" data-id="${o.id}" transform="translate(${p.x} ${p.y})" style="cursor:move">${zachyt}${s}${vybrany ? (delka ? `<rect x="${-delka / 2 - .15}" y="-.4" width="${delka + .3}" height=".8" rx=".1" transform="rotate(${rot})" fill="none" stroke="#FFC72C" stroke-width=".05" stroke-dasharray=".14 .1" pointer-events="none"/>` : `<circle r="${(t.nahled ? t.nahled / 2 : .5) + .1}" fill="none" stroke="#FFC72C" stroke-width=".05" stroke-dasharray=".14 .1" pointer-events="none"/>`) : ''}</g>`;
 }
 
+/* Kolo klajna (302A): trvalá lajna platí od svého kroku dál až do c.do (včetně) */
+function naKroku(c, k = S.cur) { return c.krok === k || (!!c.trvala && c.krok < k && (c.do == null || k <= c.do)); }
 function kontrolniBod(c) {
   const mx = (c.x1 + c.x2) / 2, my = (c.y1 + c.y2) / 2;
   const dx = c.x2 - c.x1, dy = c.y2 - c.y1, L = Math.hypot(dx, dy) || 1;
@@ -1303,11 +1305,11 @@ function vykresliPlochu() {
   vykresliDuchy();
   let c = '';
   if (anim) {
-    if (!cisty()) for (const x of S.cary) if (x.krok === S.cur - 1) c += kresliCaru(x, false, true, je3D()); // Kolo kbezduchu, kcisty
-    for (const x of S.cary) if (x.krok === S.cur) { const p = anim.cary[x.id] ?? 1; if (p > 0) c += odhal(kresliCaru(x, false, false, je3D()), x, p); }
+    if (!cisty()) for (const x of S.cary) if (x.krok === S.cur - 1 && !x.trvala) c += kresliCaru(x, false, true, je3D()); // Kolo kbezduchu, kcisty, klajna
+    for (const x of S.cary) if (naKroku(x)) { const p = x.krok === S.cur ? anim.cary[x.id] ?? 1 : 1; if (p > 0) c += odhal(kresliCaru(x, false, false, je3D()), x, p); } /* Kolo klajna */
   } else {
-    if (!cisty()) for (const x of [...S.cary].sort((u, v) => u.krok - v.krok)) if (slabnuti(x.krok)) c += kresliCaru(x, false, slabnuti(x.krok), je3D()); // Kolo kbezduchu, kcisty, kslabnuti
-    for (const x of S.cary) if (x.krok === S.cur) c += kresliCaru(x, jeVybrano('cara', x.id), false, je3D());
+    if (!cisty()) for (const x of [...S.cary].sort((u, v) => u.krok - v.krok)) if (slabnuti(x.krok) && !x.trvala) c += kresliCaru(x, false, slabnuti(x.krok), je3D()); // Kolo kbezduchu, kcisty, kslabnuti, klajna
+    for (const x of S.cary) if (naKroku(x)) c += kresliCaru(x, jeVybrano('cara', x.id), false, je3D()); /* Kolo klajna */
   }
   $('#vrstvaCar').innerHTML = c;
   zachytyCar();
@@ -1744,11 +1746,11 @@ function sipkyPodlahy3D() {
   };
   let s = '';
   if (anim) {
-    if (!cisty()) for (const c of S.cary) if (c.krok === S.cur - 1 && naZemi(c)) s += jedna(c, SLABNUTI[0], 1, false);
-    for (const c of S.cary) if (c.krok === S.cur && naZemi(c)) { const p = anim.cary[c.id] ?? 1; if (p > 0) s += jedna(c, 1, p, false); }
+    if (!cisty()) for (const c of S.cary) if (c.krok === S.cur - 1 && naZemi(c) && !c.trvala) s += jedna(c, SLABNUTI[0], 1, false);
+    for (const c of S.cary) if (naKroku(c) && naZemi(c)) { const p = c.krok === S.cur ? anim.cary[c.id] ?? 1 : 1; if (p > 0) s += jedna(c, 1, p, false); } /* Kolo klajna */
   } else {
-    if (!cisty()) for (const c of [...S.cary].sort((u, v) => u.krok - v.krok)) if (naZemi(c) && slabnuti(c.krok)) s += jedna(c, slabnuti(c.krok), 1, false);
-    for (const c of S.cary) if (c.krok === S.cur && naZemi(c)) s += jedna(c, 1, 1, jeVybrano('cara', c.id));
+    if (!cisty()) for (const c of [...S.cary].sort((u, v) => u.krok - v.krok)) if (naZemi(c) && slabnuti(c.krok) && !c.trvala) s += jedna(c, slabnuti(c.krok), 1, false);
+    for (const c of S.cary) if (naKroku(c) && naZemi(c)) s += jedna(c, 1, 1, jeVybrano('cara', c.id)); /* Kolo klajna */
   }
   return `<g class="sipky-3d" pointer-events="none">${s}</g>`;
 }
@@ -2818,7 +2820,7 @@ plocha.addEventListener('pointerdown', (ev) => {
     const a = prichyt(p);
     zapamatuj();
     const c = { id: noveId(), typ: nastroj, krok: S.cur, x1: zaokr(a.x), y1: zaokr(a.y), x2: zaokr(a.x), y2: zaokr(a.y), ohyb: 0 };
-    if (nastroj === 'lajna') c.konec = 'bez';
+    if (nastroj === 'lajna') { c.konec = 'bez'; c.trvala = true; } /* Kolo klajna */
     if (a.mic && nastroj !== 'beh' && nastroj !== 'lajna') c.mic = a.mic;
     else if (a.id && nastroj !== 'lajna') c.od = a.id; // začátek u hráče (nebo jiného prvku) zůstane přichycený
     if (a !== p) blikni(a);
@@ -3361,7 +3363,9 @@ function smaz() {
   // Kolo kodkroku (120A): prvek zmizí od tohoto kroku dál; když už není v žádném kroku, smaže se úplně
   for (const k of S.kroky.slice(S.cur)) for (const id of v.prvky) delete k.pos[id];
   S.prvky = S.prvky.filter((x) => !v.prvky.includes(x.id) || S.kroky.some((k) => k.pos[x.id]));
-  S.cary = S.cary.filter((x) => !v.cary.includes(x.id));
+  /* Kolo klajna (302A): trvalá lajna smazaná v pozdějším kroku skončí krokem před ním */
+  for (const x of S.cary) if (v.cary.includes(x.id) && x.trvala && x.krok < S.cur) x.do = S.cur - 1;
+  S.cary = S.cary.filter((x) => !v.cary.includes(x.id) || (x.trvala && x.krok < S.cur));
   vyber = null; vice = null; zmena();
   const n = v.prvky.length + v.cary.length;
   hlaska(n > 1 ? `Smazáno (${n})` : 'Smazáno', () => { S = JSON.parse(zaloha); historie.pop(); zmena(); });
@@ -3622,14 +3626,16 @@ function presunKrok(i, j) {
   const n = S.kroky.length, poradi = [...Array(n).keys()]; poradi.splice(i, 1); poradi.splice(j, 0, i);
   const nove = []; poradi.forEach((stary, novy) => { nove[stary] = novy; });
   S.kroky = poradi.map((x) => S.kroky[x]);
-  S.cary = S.cary.map((c) => ({ ...c, krok: nove[c.krok] }));
+  S.cary = S.cary.map((c) => ({ ...c, krok: nove[c.krok], ...(c.do != null ? { do: Math.max(nove[c.krok], nove[c.do]) } : {}) })); /* Kolo klajna: konec lajny jde s krokem */
   S.cur = j; vyber = null; vice = null; zmena(); ukazKrok();
 }
 function smazKrok(i) {
   if (S.kroky.length < 2) return;
   zapamatuj(); const zaloha = historie[historie.length - 1];
   S.kroky.splice(i, 1);
-  S.cary = S.cary.filter((c) => c.krok !== i).map((c) => (c.krok > i ? { ...c, krok: c.krok - 1 } : c));
+  /* Kolo klajna: trvalá lajna, která pokračuje dál, smazáním svého prvního kroku nezmizí; konec se posune */
+  const zustane = (c) => c.krok !== i || (c.trvala && (c.do == null || c.do > i));
+  S.cary = S.cary.filter(zustane).map((c) => (c.krok > i ? { ...c, krok: c.krok - 1 } : c)).map((c) => (c.do != null && c.do >= i ? { ...c, do: c.do - 1 } : c)).filter((c) => c.do == null || c.do >= c.krok);
   S.cur = Math.min(S.cur, S.kroky.length - 1); vyber = null; zmena();
   hlaska(`Krok ${i + 1} smazán`, () => { S = JSON.parse(zaloha); historie.pop(); zmena(); });
 }
@@ -3743,9 +3749,9 @@ postavListu();
 function kopirujKrok(i) {
   zapamatuj(); const zaloha = historie[historie.length - 1];
   const novy = JSON.parse(JSON.stringify(S.kroky[i])), mapa = {};
-  const kopie = S.cary.filter((c) => c.krok === i).map((c) => { const n = { ...JSON.parse(JSON.stringify(c)), id: noveId(), krok: i + 1 }; mapa[c.id] = n.id; return n; });
+  const kopie = S.cary.filter((c) => c.krok === i && !c.trvala).map((c) => { const n = { ...JSON.parse(JSON.stringify(c)), id: noveId(), krok: i + 1 }; mapa[c.id] = n.id; return n; });
   for (const c of kopie) if (c.odraz && mapa[c.odraz]) c.odraz = mapa[c.odraz];
-  S.cary = S.cary.map((c) => (c.krok > i ? { ...c, krok: c.krok + 1 } : c)).concat(kopie);
+  S.cary = S.cary.map((c) => (c.krok > i ? { ...c, krok: c.krok + 1 } : c)).map((c) => (c.do != null && c.do >= i && c.krok <= i ? { ...c, do: c.do + 1 } : c)).concat(kopie); /* Kolo klajna: kopie kroku má i trvalé lajny */
   S.kroky.splice(i + 1, 0, novy);
   S.cur = i + 1; vyber = null; vice = null; zmena();
   hlaska('Zkopírováno', () => { S = JSON.parse(zaloha); historie.pop(); zmena(); });
@@ -3811,7 +3817,7 @@ $('#kroky').addEventListener('click', (ev) => {
     const novy = { dur: 1.0, pos: JSON.parse(JSON.stringify(polohy())) };
     for (const q of Object.values(novy.pos)) { delete q.vyskok; delete q.skok; } // Kolo kkrok: výskok jen v kroku, kde je zapnutý
     S.kroky.splice(S.cur + 1, 0, novy);
-    S.cary = S.cary.map((c) => (c.krok > S.cur ? { ...c, krok: c.krok + 1 } : c));
+    S.cary = S.cary.map((c) => (c.krok > S.cur ? { ...c, krok: c.krok + 1 } : c)).map((c) => (c.do != null && c.do > S.cur ? { ...c, do: c.do + 1 } : c)); /* Kolo klajna */
     S.cur += 1; vyber = null; zmena();
     $('.osa').scrollLeft = 99999;
     return;
@@ -3870,7 +3876,7 @@ document.addEventListener('keydown', (ev) => {
   else if (mod && kl === 'v') { if (schranka) { ev.preventDefault(); vlozeni++; vlozZeSchranky(.7 * vlozeni); } }
   else if (mod && kl === 'a') {
     ev.preventDefault();
-    nastavVyber({ prvky: S.prvky.filter((o) => polohy()[o.id]).map((o) => o.id), cary: S.cary.filter((c) => c.krok === S.cur).map((c) => c.id) });
+    nastavVyber({ prvky: S.prvky.filter((o) => polohy()[o.id]).map((o) => o.id), cary: S.cary.filter((c) => naKroku(c)).map((c) => c.id) }); /* Kolo klajna */
     vykresliPlochu();
   }
   else if ((ev.key === 'Delete' || ev.key === 'Backspace') && cokoli) { ev.preventDefault(); smaz(); }
@@ -4454,7 +4460,7 @@ const NAPOVEDA = [
     ] },
     { nazev: 'Druhy šipek', ik: 'cary', ot: [
       { q: 'Jak nakreslím šipku?', a: 'Otevři Šipky a vyber druh. Pak na hřišti stiskni na začátku a táhni ke konci. Šipka, která začne nebo skončí u hráčky či míče, se k nim připne (viz Připnutí).', kw: 'nakreslit sipka kreslit tah', obr: 'sipky' },
-      { q: 'Jaké druhy šipek jsou?', a: 'Míč – oblouk (přihrávka, nahrávka, podání), Útočný úder (žlutá, rovně a prudce), Běh hráče (čárkovaná), Lajna (rovná čára bez šipky, třeba páska na zemi) a Rozběh na 2 nebo 3 kroky (stopy pro rozběh k útoku).', kw: 'druhy sipek oblouk uder utok beh lajna rozbeh' },
+      { q: 'Jaké druhy šipek jsou?', a: 'Míč – oblouk (přihrávka, nahrávka, podání), Útočný úder (žlutá, rovně a prudce), Běh hráče (čárkovaná), Lajna (rovná čára bez šipky, třeba páska na zemi; platí od kroku, kde ji nakreslíš, ve všech dalších krocích, dokud ji nesmažeš – smazání v pozdějším kroku ji ukončí od toho kroku dál) a Rozběh na 2 nebo 3 kroky (stopy pro rozběh k útoku).', kw: 'lajna pres kroky trvala druhy sipek oblouk uder utok beh lajna rozbeh' },
       { q: 'Jak změním vzhled šipky?', a: 'Klepni na šipku. V panelu přepneš Plná / Čárkovaná / Tečkovaná, zapneš nebo vypneš hrot na konci a změníš barvu. Konce šipky se dají táhnout; oblouk, běh a lajna mají uprostřed úchyt, kterým šipku ohneš.', kw: 'styl sipky plna carkovana teckovana hrot barva ohnout', obr: 'sipka' },
       { q: 'Jak nastavím výšku oblouku?', a: 'U vybraného oblouku posuň v panelu táhlo Výška oblouku. Projeví se ve 3D a v délce letu míče.', kw: 'vyska oblouku vrchol' },
       { q: 'Jak nakreslím nadhoz?', a: 'Nakresli oblouk od hráčky aspoň metr daleko a konec vrať zpátky k ní (do 0,8 m). Ze šipky se stane smyčka nadhozu – míč vyletí nad hráčku a spadne jí zpátky do rukou.', kw: 'nadhoz smycka nahoru sama sobe' },
