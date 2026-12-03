@@ -1003,6 +1003,15 @@ function kresliPrvek(o, p, vybrany, podlaha3d = false) {
 }
 
 /* Kolo klajna (302A): trvalá lajna platí od svého kroku dál až do c.do (včetně) */
+/* Kolo kmicnavrat (305A): míč, který na začátku aktuálního kroku leží u bodu p (dopadl tam v minulém kroku) */
+function micNaZacatku(p) {
+  if (S.cur < 1) return null;
+  let pl = null; for (let j = 0; j < S.cur; j++) pl = planKroku(j, pl);
+  const start = { ...S.kroky[S.cur - 1].pos, ...(pl?.konce || {}) };
+  let nej = null, d0 = .8;
+  for (const o of S.prvky) { if (!MICE.includes(o.typ) || S.cary.some((c) => c.krok === S.cur && c.mic === o.id)) continue; const q = start[o.id]; if (!q) continue; const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < d0) { d0 = d; nej = o.id; } }
+  return nej;
+}
 function naKroku(c, k = S.cur) { return c.krok === k || (!!c.trvala && c.krok < k && (c.do == null || k <= c.do)); }
 function kontrolniBod(c) {
   const mx = (c.x1 + c.x2) / 2, my = (c.y1 + c.y2) / 2;
@@ -1969,7 +1978,7 @@ function planKroku(i, predchozi) {
     let mic = MICE.includes(typ(h.mic)) ? h.mic : null;
     if (!mic && typ(h.mic) !== 'delo') {
       let d0 = .6;
-      for (const o of S.prvky) { if (!MICE.includes(o.typ)) continue; const q = k.pos[o.id] || start[o.id]; if (!q) continue; const d = Math.hypot(q.x - h.x1, q.y - h.y1); if (d < d0) { d0 = d; mic = o.id; } }
+      for (const o of S.prvky) { if (!MICE.includes(o.typ) || pouzite.has(o.id)) continue; for (const q of [start[o.id], k.pos[o.id]]) { if (!q) continue; const d = Math.hypot(q.x - h.x1, q.y - h.y1); if (d < d0) { d0 = d; mic = o.id; } } } /* Kolo kmicnavrat (304A): i míč, který sem v minulém kroku dopadl */
       // Kolo kmicdopad: míč postavený v kroku na místo dopadu (u konce řetězu) je ten, který letí
       const kon = r[r.length - 1];
       if (!mic) { let d1 = .6; for (const o of S.prvky) { if (!MICE.includes(o.typ) || pouzite.has(o.id) || o.vDele) continue; const q = k.pos[o.id]; if (!q) continue; const d = Math.hypot(q.x - kon.x2, q.y - kon.y2); if (d < d1) { d1 = d; mic = o.id; } } }
@@ -2821,7 +2830,10 @@ plocha.addEventListener('pointerdown', (ev) => {
     zapamatuj();
     const c = { id: noveId(), typ: nastroj, krok: S.cur, x1: zaokr(a.x), y1: zaokr(a.y), x2: zaokr(a.x), y2: zaokr(a.y), ohyb: 0 };
     if (nastroj === 'lajna') { c.konec = 'bez'; c.trvala = true; } /* Kolo klajna */
+    const mPo = !a.mic && (nastroj === 'oblouk' || nastroj === 'uder') ? micNaZacatku(a) : null; /* Kolo kmicnavrat (305A) */
+    if (mPo) { const q = S.kroky[S.cur].pos[mPo]; if (q) { q.x = c.x1; q.y = c.y1; delete q.u; delete q.du; delete q.pz; } }
     if (a.mic && nastroj !== 'beh' && nastroj !== 'lajna') c.mic = a.mic;
+    else if (mPo && nastroj === 'oblouk') c.mic = mPo; /* Kolo kmicnavrat: oblouk z místa dopadu letí s tím míčem */
     else if (a.id && nastroj !== 'lajna') c.od = a.id; // začátek u hráče (nebo jiného prvku) zůstane přichycený
     if (a !== p) blikni(a);
     magnet = null;
@@ -3816,6 +3828,8 @@ $('#kroky').addEventListener('click', (ev) => {
     zapamatuj();
     const novy = { dur: 1.0, pos: JSON.parse(JSON.stringify(polohy())) };
     for (const q of Object.values(novy.pos)) { delete q.vyskok; delete q.skok; } // Kolo kkrok: výskok jen v kroku, kde je zapnutý
+    { let pl = null; for (let j = 0; j <= S.cur; j++) pl = planKroku(j, pl); /* Kolo kmicnavrat (305A): míč, který v kroku letěl, stojí v novém kroku tam, kam dopadl */
+      for (const l of pl.lety) { if (l.virt || !l.posledni) continue; const kq = pl.konce[l.mic], q = novy.pos[l.mic]; if (!kq || !q) continue; q.x = kq.x; q.y = kq.y; if (kq.z != null) q.z = kq.z; delete q.u; delete q.du; delete q.pz; } }
     S.kroky.splice(S.cur + 1, 0, novy);
     S.cary = S.cary.map((c) => (c.krok > S.cur ? { ...c, krok: c.krok + 1 } : c)).map((c) => (c.do != null && c.do > S.cur ? { ...c, do: c.do + 1 } : c)); /* Kolo klajna */
     S.cur += 1; vyber = null; zmena();
@@ -4490,6 +4504,7 @@ const NAPOVEDA = [
       { q: 'Jak krok zkopíruju, přesunu nebo smažu?', a: 'V liště nad časovou osou: tlačítko kopie vloží kopii hned za krok, šipky krok posunou dřív nebo později, koš ho smaže (s Vrátit). Na ose taky: podrž dlaždici kroku – puštění bez pohybu krok zkopíruje, tažením ho přesuneš jinam; myší krok rovnou táhneš a kopii uděláš podržením. Křížek na dlaždici krok smaže.', kw: 'kopie kroku kopirovat presunout smazat krok podrzet' },
       { q: 'Co jsou průhledné hráčky a šipky?', a: 'Duchové předchozích kroků: ukazují, odkud hráčky přišly a co se dělo předtím. Předchozí krok je nejvýraznější, o dva a tři kroky zpět slábnou, starší ani budoucí kroky se nekreslí. Ve videu, obrázcích a přehrávači duchové nejsou.', kw: 'duchove pruhledne stopa predchozi krok slabnou' },
       { q: 'Jak cvičení přehraju?', a: 'Zeleným tlačítkem vlevo od časové osy (na počítači mezerníkem). Přehrává se od aktuálního kroku; dalším klepnutím zastavíš.', kw: 'prehrat animace mezernik play' },
+      { q: 'Kde je míč v dalším kroku?', a: 'Tam, kam v minulém kroku doletěl: nový krok ho tam postaví sám a šipka, kterou z toho místa nakreslíš (příjem, nahrávka, útok), poletí s ním. K hráčce nebo trenérovi se míč vrátí až v kroku, kde s ním žádná šipka neletí – tam, kam ho v tom kroku postavíš.', kw: 'mic dalsi krok vraci se navrat dopad prijem podani leti' },
       { q: 'Proč se hráčka objevila až v dalším kroku?', a: 'Nový prvek se vloží od aktuálního kroku dál – v dřívějších krocích není a při přehrávání se objeví na začátku svého kroku. Stejně tak smazání v pozdějším kroku ho odstraní jen od toho kroku.', kw: 'objevi zmizi prvek od kroku vlozit' }
     ] }
   ] },
